@@ -51,8 +51,18 @@ fieldset {
   font: inherit;
 }
 
+/* 見出しの行の右端に状態の文を並べ、文が出ても消えても欄の位置を変えない。 */
+.field-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
 #folder-status {
-  margin: 4px 0 0;
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.7;
 }
 
 .buttons {
