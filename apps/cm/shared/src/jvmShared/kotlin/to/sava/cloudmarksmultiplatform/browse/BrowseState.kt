@@ -40,8 +40,18 @@ fun selectionModeOf(ctrlPressed: Boolean, shiftPressed: Boolean): SelectionMode 
     }
 
 /**
+ * メインの画面の、開いているフォルダとツリーで開いているノードの組。端末ごとの記録として、接続先ごとに書く。
+ * 起動したときと設定を保存したときに、その接続先の記録を読み、初めてツリーを読めたときに復元する（[BrowseState.viewToRestore]）。
+ *
+ * @property currentFolderId 開いているフォルダ
+ * @property expandedFolders ツリーで開いているノード
+ */
+data class BrowseView(val currentFolderId: String, val expandedFolders: Set<String>)
+
+/**
  * メインの画面の状態。読んだマニフェストのツリー、開いているフォルダとその履歴、ツリーで開いているノード、選んでいる項目、
- * ツリーの枠とドロワーの出し入れ。不変の値で、変えるたびに新しい値を作る。
+ * ツリーの枠とドロワーの出し入れ、初めてツリーを読めたときに復元する、開いているフォルダとツリーで開いているノードの記録。
+ * 不変の値で、変えるたびに新しい値を作る。
  *
  * 狭い画面でだけ、ドロワーが開く（[drawerOpen] が true になるのは [wideLayout] が false のときだけ）。
  *
@@ -66,6 +76,8 @@ fun selectionModeOf(ctrlPressed: Boolean, shiftPressed: Boolean): SelectionMode 
  * @property pendingDeletes 溜めた削除の対象（S3 につながらないために端末に溜めた、項目の削除）。リストとフォルダの件数から消して見せる。
  * [tree] と [folderReads] は読んだままで持ち、見せるとき（[currentItems]・[itemCountOf]・[shownItems]）に除く
  * @property search 項目の検索の状態。検索を閉じていれば null。ツリーを読み直しても残し、[cleared] で捨てる
+ * @property viewToRestore 初めてツリーを読めたときに復元する、開いているフォルダとツリーで開いているノードの記録。無ければ null。
+ * ツリーを読めたら捨て、読めなければ次に読めるまで持つ（[withTreeRead]）。[cleared] でも捨てる
  */
 data class BrowseState(
     val tree: LoadedTree? = null,
@@ -84,9 +96,14 @@ data class BrowseState(
     val drawerOpen: Boolean = false,
     val pendingDeletes: Set<ItemRef> = emptySet(),
     val search: ItemSearchState? = null,
+    val viewToRestore: BrowseView? = null,
 ) {
     /** 開いているフォルダ。 */
     val currentFolder: FolderNode? get() = currentFolderId?.let { tree?.state?.folders?.get(it) }
+
+    /** 開いているフォルダとツリーで開いているノードの組。ツリーが無ければ null。 */
+    val currentView: BrowseView?
+        get() = currentFolderId?.takeIf { tree != null }?.let { BrowseView(it, expandedFolders) }
 
     /** 開いているフォルダの子のフォルダ。マニフェストの行の順。 */
     val currentChildren: List<FolderNode>
@@ -202,26 +219,37 @@ data class BrowseState(
     fun dismissFailure(): BrowseState = if (tree == null) this else copy(failure = null)
 
     /**
-     * マニフェストのツリーと、それに係る状態（溜めた削除を含む）を捨てる。画面の幅の区分と、ツリーの枠を出すかだけを残す。
-     * 接続先を替えたときに使う。
+     * マニフェストのツリーと、それに係る状態（溜めた削除と、初めてツリーを読めたときに復元する記録（[viewToRestore]）を含む）を捨てる。
+     * 画面の幅の区分と、ツリーの枠を出すかだけを残す。接続先を替えたときに使う。
      */
     fun cleared(): BrowseState = BrowseState(wideLayout = wideLayout, treePaneVisible = treePaneVisible)
 
-    /** 新しく読んだツリー [tree] で開くフォルダ。開いているフォルダが [tree] に残っていればそれ、無ければルートフォルダ。 */
-    fun folderToOpenIn(tree: TreeState): String = currentFolderId?.takeIf { it in tree.folders } ?: tree.rootId
+    /** 初めてツリーを読めたときに復元する、開いているフォルダとツリーで開いているノードの記録を [view] にする。null なら復元しない。 */
+    fun withViewToRestore(view: BrowseView?): BrowseState = copy(viewToRestore = view)
+
+    /**
+     * 新しく読んだツリー [next] で開くフォルダ。ツリーがあれば、開いているフォルダが [next] に残っていればそれ。
+     * ツリーがまだ無ければ、復元する記録（[viewToRestore]）があり、記録したフォルダが [next] にあればそれ。どちらでもなければルートフォルダ。
+     */
+    fun folderToOpenIn(next: TreeState): String =
+        (if (tree == null) viewToRestore?.currentFolderId else currentFolderId)?.takeIf { it in next.folders } ?: next.rootId
 
     /**
      * マニフェストを読んだ結果を受け取る。
      *
      * 読めたらマニフェストのツリーを替える。開いていたフォルダが新しいツリーに残っていればそのまま開き、消えていればルートフォルダを開く。
-     * 履歴とツリーで開いているノードからは、新しいツリーに無いフォルダを除く。初めてツリーを読んだときは、ルートフォルダだけを開く。
+     * 履歴とツリーで開いているノードからは、新しいツリーに無いフォルダを除く。
+     * 初めてツリーを読んだときは、復元する記録（[viewToRestore]）があれば、記録したフォルダが新しいツリーにあればそれを、無ければルートフォルダを
+     * 開く（[folderToOpenIn]）。ツリーでは、記録したノードのうち新しいツリーにあるものと、開くフォルダの祖先を開く（[expandedFoldersIn]）。
+     * 開くフォルダ自身は、記録したノードに無ければ開かない。復元する記録が無ければ、ルートフォルダを開き、ツリーではルートフォルダだけを開く。
+     * どちらのときも履歴は空のまま。読めたら、復元する記録を捨てる。
      * 選んでいた項目は、開いているフォルダが替わらなければ、新しいツリーと一緒に読んだそのフォルダの項目にまだあるものだけを残す。
      * 範囲で選ぶときの起点も、同じくまだあれば残す。
      * 項目を読んだ結果は、新しいツリーと一緒に読んだものに、いまのツリーで読んだ結果のうち引き継げるもの（[keptReadsFor]）を足して持つ。
      * 同じフォルダなら、新しいツリーと一緒に読んだものが優先する。
      *
-     * 読めなければ、前に読めたツリーを残したまま、失敗を持つ。項目ファイルが無かった（[FolderReadResult.Missing]）
-     * フォルダは、その失敗で読めなかったとする（開き直すと読み直す）。
+     * 読めなければ、前に読めたツリーを残したまま、失敗を持つ。復元する記録も持ったままにし、次に読めたときに復元する。
+     * 項目ファイルが無かった（[FolderReadResult.Missing]）フォルダは、その失敗で読めなかったとする（開き直すと読み直す）。
      */
     fun withTreeRead(result: TreeReadResult): BrowseState =
         when (result) {
@@ -411,6 +439,8 @@ data class BrowseState(
     /**
      * ツリーを [loaded] に替える。項目の読みは、[loaded] と一緒に読んだものに、いまのツリーから引き継げるもの（[keptReadsFor]）を足して持つ。
      * 同じフォルダなら [loaded] と一緒に読んだものが優先する。
+     * 開くフォルダは [folderToOpenIn]、ツリーで開いているノードは [expandedFoldersIn] で決める。ツリーがまだ無く、復元する記録
+     * （[viewToRestore]）があれば、それで決める。復元する記録は捨てる。
      */
     private fun withTree(loaded: LoadedTree, readOnly: Boolean): BrowseState {
         val folders = loaded.state.folders
@@ -429,12 +459,28 @@ data class BrowseState(
             failure = null,
             currentFolderId = current,
             history = history.filter { it in folders }.withoutRepeats(current),
-            expandedFolders = if (tree == null) setOf(loaded.state.rootId) else expandedFolders.filter { it in folders }.toSet(),
+            expandedFolders = expandedFoldersIn(loaded.state, current),
             folderReads = reads,
             loadingFolders = emptySet(),
             selectedItemIds = selectedItemIds intersect remainingIds,
             selectionAnchorId = selectionAnchorId?.takeIf { it in remainingIds },
+            viewToRestore = null,
         )
+    }
+
+    /**
+     * 新しく読んだツリー [next] で、フォルダ [current] を開くときの、ツリーで開いているノード。
+     * ツリーがあれば、いまのノードのうち [next] にあるもの。ツリーがまだ無ければ、復元する記録（[viewToRestore]）があれば、記録したノードの
+     * うち [next] にあるものに、[current] の祖先を足したもの（[current] 自身は足さない）。ただし、記録したフォルダも記録したノードも
+     * 1 つも [next] に無ければ、記録が無いときと同じにする。復元する記録が無ければ、ルートフォルダだけ。
+     */
+    private fun expandedFoldersIn(next: TreeState, current: String): Set<String> {
+        if (tree != null) return expandedFolders.filter { it in next.folders }.toSet()
+        val rootOnly = setOf(next.rootId)
+        return viewToRestore?.let { view ->
+            val kept = view.expandedFolders.filter { it in next.folders }.toSet()
+            rootOnly.takeIf { kept.isEmpty() && view.currentFolderId !in next.folders } ?: (kept + next.ancestorsOf(current))
+        } ?: rootOnly
     }
 
     /**

@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -22,6 +24,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import to.sava.cloudmarksmultiplatform.AppFiles
 import to.sava.cloudmarksmultiplatform.browse.BrowseState
+import to.sava.cloudmarksmultiplatform.browse.BrowseView
 import to.sava.cloudmarksmultiplatform.browse.MoveDestination
 import to.sava.cloudmarksmultiplatform.browse.MoveSubject
 import to.sava.cloudmarksmultiplatform.browse.SelectionMode
@@ -131,6 +134,12 @@ private const val MAX_CONCURRENT_FOLDER_READS = 4
  * （[BrowseState.loadedFolderOfItem]）、記録したフォルダをそのフォルダに替え、記録のファイルにも書く。見つからなければ替えない。
  * ほかの書き手が項目を移したあとは、移動先のフォルダの項目を読んだときに替わる。
  *
+ * メインの画面の開いているフォルダとツリーで開いているノードは、端末ごとの記録として、接続先ごとの記録のファイル（[browseViewFile]）に書く。
+ * ツリーがあるあいだ、その組（[BrowseState.currentView]）が替わるたびに、そのときの接続先のファイルに書く。ツリーが無いあいだ
+ * （起動して読み終える前と、設定を保存した直後）は書かない。起動したときと設定を保存したときは、ツリーを読む前にその接続先の記録を読み、
+ * 初めてツリーを読めたときに復元する（[BrowseState.viewToRestore]）。接続先を替えても前の接続先の記録は消さず、接続先をもう一度
+ * その接続先にしたときに、その記録で復元する。
+ *
  * @param connect 設定から S3 への接続を作る。[ioDispatcher] で呼ぶ
  * @param log 利用者への誤りとしては見せない失敗と、古いファイルの削除の結果を書く。認証情報は渡さない
  * @param storageChanges S3 から読み直すきっかけの知らせ（ほかのプロセスが S3 へ書いたこと、Android では画面が前面に戻ったことと、
@@ -143,7 +152,8 @@ private const val MAX_CONCURRENT_FOLDER_READS = 4
  * @param itemSharer 項目をほかのアプリで開く仕組みと、共有する仕組み。持たないプラットフォームでは null
  * @param favicons 項目の URL から favicon を返す仕組み。[AutoCloseable] なら、[close] で閉じる。既定は、何も取りに行かない [NoFavicons]
  * @param ioDispatcher 設定のファイルと端末ごとの設定のファイルの読み書き、接続を作ること、ローカルキャッシュのディレクトリを消すこと、
- * 古いファイルの削除の記録と最後に開いた項目の記録と溜めた削除の記録の読み書きに使う
+ * 古いファイルの削除の記録と、最後に開いた項目の記録と、溜めた削除の記録と、開いているフォルダとツリーで開いているノードの記録の
+ * 読み書きに使う
  * @param clock 古いファイルの削除を前に終えてからの経過を測る、端末の時計
  */
 class CloudMarksController(
@@ -174,6 +184,9 @@ class CloudMarksController(
 
     /** 最後に開いた項目の記録のファイルへの書き込みを、1 つずつ順に行う。 */
     private val lastOpenedItemWriting = Mutex()
+
+    /** 開いているフォルダとツリーで開いているノードの記録のファイルの読み書きを、始めた順に 1 つずつ行う。 */
+    private val browseViewWriting = Mutex()
 
     /** 読んであるツリーからフォルダの項目を読むことを、同時に [MAX_CONCURRENT_FOLDER_READS] 本までにする（[loadFolders]）。 */
     private val folderReading = Semaphore(MAX_CONCURRENT_FOLDER_READS)
@@ -215,6 +228,21 @@ class CloudMarksController(
         scope.launch(start = CoroutineStart.LAZY) { state.collect { followLastOpenedItem(it) } }
 
     /**
+     * [state] を集めて、ツリーがあるあいだの、開いているフォルダとツリーで開いているノードの組（[BrowseState.currentView]）が替わるたびに、
+     * そのときの接続（[active]）の接続先の記録のファイルに書く処理（[storeBrowseView]）。同じ接続先で同じ組が続けば書かない。
+     * [start] で走り始め、[close] で取り消す。
+     */
+    private val browseViewRecording: Job =
+        scope.launch(start = CoroutineStart.LAZY) {
+            state
+                .mapNotNull { current ->
+                    current.browse.currentView?.let { view -> active?.let { connection -> browseViewPathOf(connection.settings) to view } }
+                }
+                .distinctUntilChanged()
+                .collect { (path, view) -> storeBrowseView(path, view) }
+        }
+
+    /**
      * S3 への接続と、その設定、それを使う処理を走らせるスコープ。スコープは [scope] の子で、1 つの処理の失敗がほかを止めない。
      * 接続を替えるときと閉じるときは、スコープを取り消してから接続を閉じる。
      */
@@ -223,15 +251,19 @@ class CloudMarksController(
     /**
      * 端末ごとの設定と、最後に開いた項目の記録と、設定を読む。表示の大きさとタブの読み込み方は読めたものにし、読めなければ既定のままにする。
      * 最後に開いた項目は、記録を読めなければ覚えていないものとする。
-     * 設定を読めたら S3 への接続を作り、その接続先の溜めた削除の記録を読んでメインの画面を出し、マニフェストとルートフォルダの項目を読む。
+     * 設定を読めたら S3 への接続を作り、その接続先の溜めた削除の記録と、開いているフォルダとツリーで開いているノードの記録を読んで
+     * メインの画面を出し、マニフェストと、開くフォルダ（[BrowseState.folderToOpenIn]。記録したフォルダが読んだマニフェストのツリーにあれば
+     * それ、無ければルートフォルダ）の項目を読む。読めたら、記録した開いているフォルダとツリーで開いているノードを復元する
+     * （[BrowseState.withTreeRead]）。
      * 読み書きできるツリーとして読めたら、溜めた削除を書く（[flushPendingDeletes]）。
      * 設定がまだ無いか読めなければ、設定の画面を出して理由を見せる。認証情報を復号できなかったときは、復号できなかった理由をログにだけ書く。
-     * あわせて [storageChanges] を集め始め、最後に開いた項目のフォルダを替える処理（[followLastOpenedItem]）を走らせ始め、
-     * この端末に入っているブラウザを読む（[refreshBrowsers]）。
+     * あわせて [storageChanges] を集め始め、最後に開いた項目のフォルダを替える処理（[followLastOpenedItem]）と、開いているフォルダと
+     * ツリーで開いているノードを記録する処理（[browseViewRecording]）を走らせ始め、この端末に入っているブラウザを読む（[refreshBrowsers]）。
      */
     fun start() {
         storageChangeWatching.start()
         lastOpenedItemFollowing.start()
+        browseViewRecording.start()
         refreshBrowsers()
         scope.launch {
             val (device, lastOpenedItem) = withContext(ioDispatcher) { deviceSettingsFile.read() to lastOpenedItemFile.read() }
@@ -247,10 +279,11 @@ class CloudMarksController(
             storedSettings = read.settings
             val connection = replaceConnection(read.settings)
             val pending = readPendingDeletes(read.settings)
+            val view = readBrowseView(read.settings)
             update {
                 it.copy(
                     screen = Screen.MAIN,
-                    browse = it.browse.withPendingDeletes(pending),
+                    browse = it.browse.withPendingDeletes(pending).withViewToRestore(view),
                     settings = storedSettingsScreen(read.settings),
                 )
             }
@@ -469,7 +502,7 @@ class CloudMarksController(
     }
 
     /**
-     * マニフェストを読み直す。開いているフォルダが残っていれば、その項目も一緒に読む。読めたら、直前の操作の結果を消す。
+     * マニフェストを読み直す。開くフォルダ（[BrowseState.folderToOpenIn]）の項目も一緒に読む。読めたら、直前の操作の結果を消す。
      * 読み書きできるツリーとして読めたら、溜めた削除を書く（[flushPendingDeletes]）。
      * メインの画面でないとき、マニフェストを読んでいる最中、操作を書いている最中、接続が無いときは何もしない。
      */
@@ -722,9 +755,11 @@ class CloudMarksController(
      * 保存を断ってそのことを見せ、使えない理由はログにだけ書く。保存できたら、読んであったツリーと溜めた削除と、操作の書き込みの結果と
      * 元に戻せる削除を捨ててから S3 への接続を作り直し（前の S3 のクライアントは閉じ、書いている最中の操作は取り消す）、
      * 接続先（バケットかプレフィックス）が替わっていれば、前の接続先のローカルキャッシュのディレクトリと溜めた削除の記録のファイルを消す。
-     * そのあと、新しい接続先の溜めた削除の記録を読む。
-     * マニフェストを読めたらメインの画面へ戻り（読み書きできるツリーなら、溜めた削除を書く）、マニフェストが無ければマニフェストを作れるようにし、
-     * 読めなければ理由を見せる。
+     * 前の接続先の、開いているフォルダとツリーで開いているノードの記録は消さない。
+     * そのあと、新しい接続先の溜めた削除の記録と、開いているフォルダとツリーで開いているノードの記録を読み、マニフェストと、開くフォルダ
+     * （[BrowseState.folderToOpenIn]）の項目を読む。
+     * マニフェストを読めたら、記録した開いているフォルダとツリーで開いているノードを復元してメインの画面へ戻り（読み書きできるツリーなら、
+     * 溜めた削除を書く）、マニフェストが無ければマニフェストを作れるようにし、読めなければ理由を見せる。
      */
     fun saveSettings() {
         val current = state.value.settings
@@ -756,12 +791,13 @@ class CloudMarksController(
     }
 
     /**
-     * [storageChanges] を集める処理と、最後に開いた項目のフォルダを替える処理と、走っている読み書きを取り消し、
-     * S3 のクライアントと [favicons] を閉じる。
+     * [storageChanges] を集める処理と、最後に開いた項目のフォルダを替える処理と、開いているフォルダとツリーで開いているノードを記録する処理と、
+     * 走っている読み書きを取り消し、S3 のクライアントと [favicons] を閉じる。
      */
     override fun close() {
         storageChangeWatching.cancel()
         lastOpenedItemFollowing.cancel()
+        browseViewRecording.cancel()
         active?.let { previous ->
             previous.scope.cancel()
             previous.connection.close()
@@ -795,11 +831,15 @@ class CloudMarksController(
         val connection = replaceConnection(settings)
         previous?.let { discardPreviousTarget(it, settings) }
         val pending = readPendingDeletes(settings)
-        updateBrowse { it.withPendingDeletes(pending) }
+        val view = readBrowseView(settings)
+        updateBrowse { it.withPendingDeletes(pending).withViewToRestore(view) }
         checkConnection(connection)
     }
 
-    /** マニフェストとルートフォルダの項目を読み、結果を設定の画面に見せる。読み書きできるツリーとして読めたら、溜めた削除を書く。 */
+    /**
+     * マニフェストと、開くフォルダ（[BrowseState.folderToOpenIn]）の項目を読み、結果を設定の画面に見せる。
+     * 読み書きできるツリーとして読めたら、溜めた削除を書く。
+     */
     private fun checkConnection(connection: ActiveConnection) {
         readTree(connection, show = ::showConnectionResult, appliesPendingDeletes = true)
     }
@@ -818,7 +858,7 @@ class CloudMarksController(
     }
 
     /**
-     * マニフェストを読み直す（[reload] と [storageChanges] の知らせ）。開いているフォルダが残っていれば、その項目も一緒に読む。
+     * マニフェストを読み直す（[reload] と [storageChanges] の知らせ）。開くフォルダ（[BrowseState.folderToOpenIn]）の項目も一緒に読む。
      * 読めて、[clearsWriteOutcome] なら、直前の操作の結果を消す。読み書きできるツリーとして読めたら、溜めた削除を書く。
      * メインの画面でないとき、マニフェストを読んでいる最中、操作を書いている最中、接続が無いときは何もしない。
      */
@@ -829,7 +869,8 @@ class CloudMarksController(
     }
 
     /**
-     * [read] でマニフェストを読み、開いているフォルダ（残っていなければルートフォルダ）の項目を一緒に読んで、結果を [show] に渡す。
+     * [read] でマニフェストを読み、開くフォルダ（[BrowseState.folderToOpenIn]。開いているフォルダが残っていればそれ、ツリーがまだ無ければ
+     * 復元する記録（[BrowseState.viewToRestore]）のフォルダ、どちらでもなければルートフォルダ）の項目を一緒に読んで、結果を [show] に渡す。
      * マニフェストを読んでいる最中の状態にするのは、呼んだときにする。そのため、読み直すボタンを続けて押しても、2 回は読まない。
      * 読み書きできるツリーを読めたら、古いファイルの削除を走らせるかを確かめ（[deleteStaleFilesOnce]）、[appliesPendingDeletes] なら、
      * 続けて溜めた削除を書く（[flushPendingDeletes]）。
@@ -1214,6 +1255,27 @@ class CloudMarksController(
     private suspend fun readPendingDeletes(settings: ConnectionSettings): Set<ItemRef> {
         val file = pendingDeletesFileOf(settings)
         return pendingDeletesWriting.withLock { withContext(ioDispatcher) { file.read() } }
+    }
+
+    /** 接続先 [settings] の、開いているフォルダとツリーで開いているノードの記録のファイルの場所。 */
+    private fun browseViewPathOf(settings: ConnectionSettings): Path = browseViewFile(stateDirectory, settings.bucket, settings.prefix)
+
+    /**
+     * 接続先 [settings] の、開いているフォルダとツリーで開いているノードの記録を読む。先に始めた記録のファイルへの書き込みが終わってから読む。
+     * 記録が無いか、読めなければ null。
+     */
+    private suspend fun readBrowseView(settings: ConnectionSettings): BrowseView? {
+        val file = BrowseViewFile(browseViewPathOf(settings), log)
+        return browseViewWriting.withLock { withContext(ioDispatcher) { file.read() } }
+    }
+
+    /**
+     * 開いているフォルダとツリーで開いているノードの組 [view] を、記録のファイル [path] に書く。書き込みは呼んだ順に 1 つずつ行う。
+     * 書けなければログに書き、利用者には見せない。
+     */
+    private fun storeBrowseView(path: Path, view: BrowseView) {
+        val file = BrowseViewFile(path, log)
+        scope.launch { browseViewWriting.withLock { withContext(ioDispatcher) { file.write(view) } } }
     }
 
     /**
