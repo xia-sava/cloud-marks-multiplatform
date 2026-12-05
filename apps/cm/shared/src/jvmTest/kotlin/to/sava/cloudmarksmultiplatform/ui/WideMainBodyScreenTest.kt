@@ -4,24 +4,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.unit.toSize
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import to.sava.cloudmarksmultiplatform.sync.item
 import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
-
-/** [this] の要素の、根の座標の範囲。窓からはみ出した部分も含める（窓の端で切らない）。 */
-private fun SemanticsNodeInteraction.unclippedBounds(): Rect =
-    fetchSemanticsNode().let { node -> Rect(node.positionInRoot, node.size.toSize()) }
 
 /** ツリーの枠（ツリーの行を並べる枠）の、根の座標の範囲。ルートフォルダの行を含む、スクロールする枠。 */
 @OptIn(ExperimentalTestApi::class)

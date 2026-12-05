@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
@@ -250,6 +251,10 @@ internal fun ComposeUiTest.moveMouseToBlank(n: Int = 1) {
     onRoot().performMouseInput { moveTo(blank) }
     waitForIdle()
 }
+
+/** [this] の要素の、根の座標の範囲。窓や親の枠からはみ出した部分も含める（切り取らない）。 */
+internal fun SemanticsNodeInteraction.unclippedBounds(): Rect =
+    fetchSemanticsNode().let { node -> Rect(node.positionInRoot, node.size.toSize()) }
 
 /** リストの、項目 [n]（[item]）の行の上端（根の座標）。リストに無ければ（スクロールして外れていれば）null。 */
 @OptIn(ExperimentalTestApi::class)

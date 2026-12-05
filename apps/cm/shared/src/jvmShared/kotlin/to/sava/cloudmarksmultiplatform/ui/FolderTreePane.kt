@@ -1,6 +1,7 @@
 package to.sava.cloudmarksmultiplatform.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -61,8 +62,9 @@ private const val DISABLED_CONTENT_ALPHA = 0.38f
 /**
  * メインの画面の、フォルダのツリー。マニフェストだけで描き、開いているノードの子だけを平らにして並べる。
  * ルートフォルダは最上段に、家のアイコンと「トップ」で出す。開いているフォルダの行を強調し、開いているフォルダが替わったら、
- * その行が見える位置までスクロールする。ルートフォルダから最後に開いた項目が入っているフォルダまでのフォルダ
- * （[foldersContainingLastOpenedItem]）の行は、開いているフォルダの行と違う色で強調する。
+ * その行が全部見えていなければ、行の中心が表示の範囲の中心に来るまでスクロールする（[ScrollToCurrentFolder]）。ルートフォルダから
+ * 最後に開いた項目が入っているフォルダまでのフォルダ（[foldersContainingLastOpenedItem]）の行は、開いているフォルダの行と違う色で
+ * 強調する。
  *
  * 行を右クリックするとフォルダのメニュー（[FolderContextMenu]）を出す。タッチの画面（[LocalTouchScreen]）では、行を長押ししても出す。
  * [dragsToMove] のプラットフォームでは、ルートフォルダ以外の行を
@@ -141,8 +143,8 @@ internal fun FolderTree(
 }
 
 /**
- * 開いているフォルダが替わったら、そのフォルダの行が全部見える位置までツリーをスクロールする。
- * 行が既に全部見えていれば動かさない。
+ * 開いているフォルダが替わったら、そのフォルダの行の中心が表示の範囲の中心に来るまでツリーをスクロールする
+ * （[scrollToCenterUnlessFullyVisible]）。行が既に全部見えていれば動かさない。
  *
  * 戻る操作やリストの子のフォルダを押す操作で開いているフォルダが替わると、祖先を開いた新しい行の並びで描き直す。
  * そのレイアウトが済んでから、行の位置を調べる。
@@ -150,10 +152,11 @@ internal fun FolderTree(
 @Composable
 private fun ScrollToCurrentFolder(rows: List<FolderTreeRow>, currentFolderId: String?, listState: LazyListState) {
     LaunchedEffect(currentFolderId) {
+        if (currentFolderId == null) return@LaunchedEffect
         val index = rows.indexOfFirst { it.folderId == currentFolderId }
         if (index < 0) return@LaunchedEffect
         withFrameNanos { }
-        if (!listState.isFullyVisible(currentFolderId)) listState.scrollToItem(index)
+        listState.scrollToCenterUnlessFullyVisible(currentFolderId, index)
     }
 }
 
@@ -162,6 +165,21 @@ internal fun LazyListState.isFullyVisible(key: String?): Boolean {
     val info = layoutInfo
     val row = info.visibleItemsInfo.firstOrNull { it.key == key } ?: return false
     return row.offset >= info.viewportStartOffset && row.offset + row.size <= info.viewportEndOffset
+}
+
+/**
+ * キーが [key] の行（リストの [index] 番目）が全部見えていなければ、その行の中心が表示の範囲の中心に来るまでスクロールする。
+ * 行がリストの端に近く、中心まで動かせないときは、動かせるところまでスクロールする。行が既に全部見えていれば動かさない。
+ * 新しく描いたリストのレイアウトが済んでから呼ぶ。ツリーとリストが使う。
+ */
+internal suspend fun LazyListState.scrollToCenterUnlessFullyVisible(key: String, index: Int) {
+    if (isFullyVisible(key)) return
+    scrollToItem(index)
+    val info = layoutInfo
+    val row = info.visibleItemsInfo.firstOrNull { it.key == key } ?: return
+    val rowCenter = row.offset + row.size / 2f
+    val viewportCenter = (info.viewportStartOffset + info.viewportEndOffset) / 2f
+    scrollBy(rowCenter - viewportCenter)
 }
 
 /**

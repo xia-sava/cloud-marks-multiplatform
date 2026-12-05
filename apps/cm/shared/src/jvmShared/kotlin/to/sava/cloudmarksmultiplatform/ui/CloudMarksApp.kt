@@ -119,12 +119,16 @@ private val APP_BAR_HORIZONTAL_PADDING = 4.dp
  * @property treePaneWidth 広い画面での、ツリーの枠の幅。窓の幅に合わせて詰める前の値
  * @property treeListState ツリーのスクロール位置。広い画面のツリーの枠と、狭い画面のドロワーで同じものを使う
  * @property itemListState 開いているフォルダのリストのスクロール位置
+ * @property lastOpenedItemScrolled 開いているフォルダのリストで、最後に開いた項目の行までのスクロールを行うかを決め終えたか
+ * （[FolderListPane] の同じ名前の引数）。真になるのは、スクロールを行ったとき、またはスクロールしないと決めたとき。
+ * フォルダを替えたら、偽から始める
  * @property searchResultListState 検索の結果のスクロール位置
  */
 private data class MainPaneState(
     val treePaneWidth: MutableState<Dp>,
     val treeListState: LazyListState,
     val itemListState: LazyListState,
+    val lastOpenedItemScrolled: MutableState<Boolean>,
     val searchResultListState: LazyListState,
 )
 
@@ -161,6 +165,7 @@ fun CloudMarksApp(
         treeListState = rememberLazyListState(),
         // フォルダを替えたら、リストを先頭から見せる
         itemListState = remember(state.browse.currentFolderId) { LazyListState() },
+        lastOpenedItemScrolled = remember(state.browse.currentFolderId) { mutableStateOf(false) },
         // 入力した語が替わったら、検索の結果を先頭から見せる
         searchResultListState = remember(state.browse.search?.query) { LazyListState() },
     )
@@ -271,6 +276,7 @@ private fun rememberMainScreenParts(controller: CloudMarksController): MainScree
                         lastOpenedItemId = content.state.lastOpenedItem?.itemId,
                         foldersContainingLastOpenedItem = content.foldersContainingLastOpenedItem,
                         listState = content.panes.itemListState,
+                        lastOpenedItemScrolled = content.panes.lastOpenedItemScrolled,
                         actions = content.operations,
                         browserActions = content.browserActions,
                         shareActions = content.shareActions,

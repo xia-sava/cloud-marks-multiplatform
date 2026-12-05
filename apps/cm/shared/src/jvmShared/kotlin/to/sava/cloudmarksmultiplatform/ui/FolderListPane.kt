@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -119,7 +120,10 @@ private const val STATUS_KEY = "status"
  * ドラッグしているあいだは、中へ移すならその行を強調し、並べ替えるなら挿入する行の境目に線を引く。ポインターがリストの上下の端にあれば、
  * その向きへスクロールし続ける（[moveDropTargets]）。ドロワーが開いているあいだ（[BrowseState.drawerOpen]）は、ドロワーに覆われた
  * このリストへは落とせない。
- * [revealItemId] を渡したら、その項目の行が全部見える位置までスクロールし、リストに焦点を移す（[RevealItem]）。
+ * フォルダを開いて、そのフォルダの項目を読めたとき、最後に開いた項目の行があり、その行が全部見えていなければ、行の中心が表示の範囲の中心に来る
+ * までスクロールする（[ScrollToLastOpenedItem]）。フォルダを開くたびに 1 回だけ行い、リストに焦点は移さず、項目も選ばない。
+ * [revealItemId] を渡したら、その項目の行が全部見える位置までスクロールし、リストに焦点を移す（[RevealItem]）。このときは、
+ * 最後に開いた項目の行までのスクロールはしない。
  *
  * @param lastOpenedItemId 最後に開いた項目の ID（[to.sava.cloudmarksmultiplatform.app.AppState.lastOpenedItem] の
  * [to.sava.cloudmarksmultiplatform.app.LastOpenedItem.itemId]）。開いているフォルダの項目に無ければ、どの項目の行も強調しない。
@@ -127,6 +131,9 @@ private const val STATUS_KEY = "status"
  * @param foldersContainingLastOpenedItem ルートフォルダから最後に開いた項目が入っているフォルダまでのフォルダ。ルートフォルダは含まない
  * （[BrowseState.foldersContainingItem]）
  * @param listState スクロール位置。フォルダを替えたら、呼ぶ側が新しいものを渡す
+ * @param lastOpenedItemScrolled 最後に開いた項目の行までのスクロールを、このフォルダで行うかを決め終えたか（スクロールしなかったときも
+ * 含む）。決め終えたとき、この関数が真に書き換える。フォルダを替えたら、呼ぶ側が新しいもの（偽）を渡す。リストを出し直しても
+ * （検索を開いて閉じるなど）決め終えたままにするため、呼ぶ側が持つ
  * @param actions データを変える操作の入口
  * @param browserActions 項目をブラウザで開く操作の入口
  * @param shareActions 項目をほかのアプリで開く操作と共有する操作の入口。できないプラットフォームでは null
@@ -143,6 +150,7 @@ internal fun FolderListPane(
     lastOpenedItemId: String?,
     foldersContainingLastOpenedItem: Set<String>,
     listState: LazyListState,
+    lastOpenedItemScrolled: MutableState<Boolean>,
     actions: OperationActions,
     browserActions: BrowserActions,
     shareActions: ItemShareActions?,
@@ -163,13 +171,20 @@ internal fun FolderListPane(
     val items = browse.currentItems
     val selectedItemIds = browse.selectedItemIds
     val focusRequester = remember { FocusRequester() }
-    val revealIndex = revealItemId?.let { itemId ->
-        (items as? FolderReadResult.Loaded)?.items
-            ?.indexOfFirst { it.id == itemId }
+    val rowIndexOf = { itemId: String? ->
+        itemId?.let { (items as? FolderReadResult.Loaded)?.items?.indexOfFirst { item -> item.id == itemId } }
             ?.takeIf { it >= 0 }
             ?.let { children.size + it }
     }
-    RevealItem(revealItemId, revealIndex, listState, focusRequester, onItemRevealed)
+    RevealItem(revealItemId, rowIndexOf(revealItemId), listState, focusRequester, onItemRevealed)
+    ScrollToLastOpenedItem(
+        itemsLoaded = items is FolderReadResult.Loaded,
+        itemId = lastOpenedItemId,
+        index = rowIndexOf(lastOpenedItemId),
+        revealing = revealItemId != null,
+        scrolled = lastOpenedItemScrolled,
+        listState = listState,
+    )
     val drag = actions.dragState
     val dropTargets = Modifier.moveDropTargets(drag, listState, enabled = !browse.drawerOpen) { hit, subject ->
         dropRowOf(hit.key)?.let { row -> browse.listDrop(row, hit.y, hit.height, subject) }
@@ -270,6 +285,37 @@ private fun RevealItem(itemId: String?, index: Int?, listState: LazyListState, f
         if (index != null && !listState.isFullyVisible(ITEM_KEY_PREFIX + itemId)) listState.scrollToItem(index)
         focusRequester.requestFocus()
         currentOnRevealed()
+    }
+}
+
+/**
+ * 開いているフォルダの項目を読めたとき（[itemsLoaded]）、最後に開いた項目 [itemId] の行（リストの [index] 番目。無ければ null）が
+ * 全部見えていなければ、行の中心が表示の範囲の中心に来るまでリストをスクロールする（[scrollToCenterUnlessFullyVisible]）。
+ * 項目を初めて読めたときに 1 回だけ行い（[scrolled]）、そのあとに最後に開いた項目や項目が替わっても、スクロールし直さない。
+ * 検索の結果から開いたフォルダ（[revealing]）では、スクロールしない。
+ * 新しく出したリストのレイアウトが済んでから、行の位置を調べる。
+ *
+ * @param scrolled スクロールするかを決め終えたか。スクロールしないと決めたときは決めた時点で、スクロールするときはスクロールを終えたあとで、
+ * 真にする
+ */
+@Composable
+private fun ScrollToLastOpenedItem(
+    itemsLoaded: Boolean,
+    itemId: String?,
+    index: Int?,
+    revealing: Boolean,
+    scrolled: MutableState<Boolean>,
+    listState: LazyListState,
+) {
+    LaunchedEffect(listState, itemsLoaded, scrolled) {
+        if (!itemsLoaded || scrolled.value) return@LaunchedEffect
+        if (revealing || itemId == null || index == null) {
+            scrolled.value = true
+            return@LaunchedEffect
+        }
+        withFrameNanos { }
+        listState.scrollToCenterUnlessFullyVisible(ITEM_KEY_PREFIX + itemId, index)
+        scrolled.value = true
     }
 }
 
