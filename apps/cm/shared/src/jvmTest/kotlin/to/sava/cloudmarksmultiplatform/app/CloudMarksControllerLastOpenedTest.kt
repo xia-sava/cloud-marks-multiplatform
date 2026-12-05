@@ -16,17 +16,24 @@ import to.sava.cloudmarksmultiplatform.browser.ItemShareResult
 import to.sava.cloudmarksmultiplatform.operations.ItemRef
 import to.sava.cloudmarksmultiplatform.sync.A_ITEMS
 import to.sava.cloudmarksmultiplatform.sync.FOLDER_A
+import to.sava.cloudmarksmultiplatform.sync.FolderReadResult
 import to.sava.cloudmarksmultiplatform.sync.ROOT_ID
 import to.sava.cloudmarksmultiplatform.sync.ROOT_ITEMS
+import to.sava.cloudmarksmultiplatform.sync.fileId
+import to.sava.cloudmarksmultiplatform.sync.replaceItemsAsOtherWriter
 import to.sava.cloudmarksmultiplatform.sync.seed
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
-/** 記録のファイルにある、最後に開いた項目の ID。無ければ null。 */
-private fun ControllerFixture.recordedLastOpened(): String? = LastOpenedItemFile(appFiles.lastOpenedItemFile) {}.read()
+/** 記録のファイルにある、最後に開いた項目。無ければ null。 */
+private fun ControllerFixture.recordedLastOpened(): LastOpenedItem? = LastOpenedItemFile(appFiles.lastOpenedItemFile) {}.read()
+
+/** ルートフォルダの項目 [index]（[ROOT_ITEMS]）を、ルートフォルダで開いたときの、最後に開いた項目。 */
+private fun openedInRoot(index: Int): LastOpenedItem = LastOpenedItem(ROOT_ITEMS[index].id, ROOT_ID)
 
 /**
  * 項目を開く 1 つの場合。
@@ -68,20 +75,23 @@ class CloudMarksControllerLastOpenedTest {
         return fixture
     }
 
-    // 項目を 1 つだけ開けたら、その項目を最後に開いた項目として覚え、記録のファイルに書く。開き方は、一覧の既定のブラウザ、
-    // ブラウザを調べずに開く既定のブラウザ、メニューで選んだブラウザ（選んだ 1 つの項目、直下の項目が 1 つのフォルダ）、ほかのアプリ
+    // 項目を 1 つだけ開けたら、その項目と、その項目が入っているフォルダを最後に開いた項目として覚え、記録のファイルに書く。開き方は、
+    // 一覧の既定のブラウザ、ブラウザを調べずに開く既定のブラウザ、メニューで選んだブラウザ（項目、選んだ 1 つの項目、直下の項目が 1 つの
+    // フォルダ）、ほかのアプリ。直下の項目が 1 つのフォルダは、開いているフォルダでなく、項目を読んでいないフォルダ
     @Test
-    fun singleOpenedItemIsRemembered() = runTest {
+    fun singleOpenedItemIsRememberedWithFolder() = runTest {
         val cases = listOf(
-            OpenCase("一覧の既定のブラウザ", open = { it.controller.openItem(rootItemRef(1)) }) to ROOT_ITEMS[1].id,
+            OpenCase("一覧の既定のブラウザ", open = { it.controller.openItem(rootItemRef(1)) }) to openedInRoot(1),
             OpenCase(
                 "ブラウザを調べずに開く既定のブラウザ",
                 browserOpener = { FakeBrowserOpener(browsers = listOf(FIREFOX)) },
                 open = { it.controller.openItem(rootItemRef(1)) },
-            ) to ROOT_ITEMS[1].id,
-            OpenCase("選んだ 1 つの項目", open = selectingRootItem(1) { it.openSelectedItems(FIREFOX) }) to ROOT_ITEMS[1].id,
-            OpenCase("直下の項目が 1 つのフォルダ", open = { it.controller.openFolderItems(FOLDER_A, CHROME) }) to A_ITEMS.single().id,
-            OpenCase("ほかのアプリ", open = selectingRootItem(1) { it.openSelectedItemInOtherApp() }) to ROOT_ITEMS[1].id,
+            ) to openedInRoot(1),
+            OpenCase("メニューで選んだブラウザ", open = { it.controller.openItem(rootItemRef(1), FIREFOX) }) to openedInRoot(1),
+            OpenCase("選んだ 1 つの項目", open = selectingRootItem(1) { it.openSelectedItems(FIREFOX) }) to openedInRoot(1),
+            OpenCase("直下の項目が 1 つのフォルダ", open = { it.controller.openFolderItems(FOLDER_A, CHROME) }) to
+                LastOpenedItem(A_ITEMS.single().id, FOLDER_A),
+            OpenCase("ほかのアプリ", open = selectingRootItem(1) { it.openSelectedItemInOtherApp() }) to openedInRoot(1),
         )
         cases.forEach { (case, expected) ->
             val fixture = started(browserOpener = case.browserOpener())
@@ -89,7 +99,7 @@ class CloudMarksControllerLastOpenedTest {
             case.open(fixture)
             runCurrent()
 
-            assertEquals(expected, fixture.state.lastOpenedItemId, case.name)
+            assertEquals(expected, fixture.state.lastOpenedItem, case.name)
             assertEquals(expected, fixture.recordedLastOpened(), case.name)
         }
     }
@@ -127,15 +137,15 @@ class CloudMarksControllerLastOpenedTest {
             val fixture = started(browserOpener = case.browserOpener())
             fixture.controller.openItem(rootItemRef(0))
             runCurrent()
-            assertEquals(ROOT_ITEMS[0].id, fixture.state.lastOpenedItemId, case.name)
+            assertEquals(openedInRoot(0), fixture.state.lastOpenedItem, case.name)
             case.fail(fixture)
 
             case.open(fixture)
             runCurrent()
 
             assertNotNull(fixture.state.browserNotice, case.name)
-            assertEquals(ROOT_ITEMS[0].id, fixture.state.lastOpenedItemId, case.name)
-            assertEquals(ROOT_ITEMS[0].id, fixture.recordedLastOpened(), case.name)
+            assertEquals(openedInRoot(0), fixture.state.lastOpenedItem, case.name)
+            assertEquals(openedInRoot(0), fixture.recordedLastOpened(), case.name)
         }
     }
 
@@ -146,7 +156,7 @@ class CloudMarksControllerLastOpenedTest {
         val fixture = started()
         fixture.controller.openItem(rootItemRef(1))
         runCurrent()
-        assertEquals(ROOT_ITEMS[1].id, fixture.state.lastOpenedItemId)
+        assertEquals(openedInRoot(1), fixture.state.lastOpenedItem)
 
         ROOT_ITEMS.forEach { fixture.controller.selectItem(it.id, SelectionMode.TOGGLE) }
         fixture.controller.openSelectedItems(CHROME)
@@ -161,8 +171,8 @@ class CloudMarksControllerLastOpenedTest {
             fixture.browserOpener.opened.map { request -> request.tabs.map { it.url } },
         )
         assertEquals(listOf(ROOT_ITEMS[0].url to ROOT_ITEMS[0].title), fixture.sharer.shared)
-        assertEquals(ROOT_ITEMS[1].id, fixture.state.lastOpenedItemId)
-        assertEquals(ROOT_ITEMS[1].id, fixture.recordedLastOpened())
+        assertEquals(openedInRoot(1), fixture.state.lastOpenedItem)
+        assertEquals(openedInRoot(1), fixture.recordedLastOpened())
     }
 
     // 最後に開いた項目は、作り直したコントローラも、起動すると記録のファイルから読む
@@ -173,11 +183,23 @@ class CloudMarksControllerLastOpenedTest {
         runCurrent()
 
         val recreated = ControllerFixture(this, temporaryFolder, directory = first.directory)
-        assertNull(recreated.state.lastOpenedItemId)
+        assertNull(recreated.state.lastOpenedItem)
         recreated.controller.start()
         runCurrent()
 
-        assertEquals(ROOT_ITEMS[1].id, recreated.state.lastOpenedItemId)
+        assertEquals(openedInRoot(1), recreated.state.lastOpenedItem)
+    }
+
+    // フォルダの ID を持たない記録の項目は、起動して読めた項目に見つかったら、そのフォルダを記録する
+    @Test
+    fun recordWithoutFolderGetsFolderOfLoadedItem() = runTest {
+        val fixture = started { fixture ->
+            Files.createDirectories(fixture.appFiles.stateDirectory)
+            Files.writeString(fixture.appFiles.lastOpenedItemFile, """{"itemId":"${ROOT_ITEMS[1].id}"}""")
+        }
+
+        assertEquals(openedInRoot(1), fixture.state.lastOpenedItem)
+        assertEquals(openedInRoot(1), fixture.recordedLastOpened())
     }
 
     // 記録が壊れていれば、覚えていないものとして起動し、ログに書く。画面には何も出さない
@@ -188,7 +210,7 @@ class CloudMarksControllerLastOpenedTest {
             Files.writeString(fixture.appFiles.lastOpenedItemFile, "not json")
         }
 
-        assertNull(fixture.state.lastOpenedItemId)
+        assertNull(fixture.state.lastOpenedItem)
         assertEquals(1, fixture.logs.count { it.startsWith("最後に開いた項目の記録が") })
         assertEquals(Screen.MAIN, fixture.state.screen)
         assertNull(fixture.state.browserNotice)
@@ -202,14 +224,14 @@ class CloudMarksControllerLastOpenedTest {
         fixture.controller.openItem(rootItemRef(1))
         runCurrent()
 
-        assertEquals(ROOT_ITEMS[1].id, fixture.state.lastOpenedItemId)
+        assertEquals(openedInRoot(1), fixture.state.lastOpenedItem)
         assertEquals(1, fixture.logs.count { it.startsWith("最後に開いた項目の記録を書けなかった") })
         assertNull(fixture.state.browserNotice)
     }
 
-    // 最後に開いた項目を別のフォルダへ移しても、消しても、最後に開いた項目と記録はそのまま
+    // 最後に開いた項目を別のフォルダへ移すと、移した先のフォルダを状態と記録に入れる。消しても、最後に開いた項目と記録はそのまま
     @Test
-    fun moveAndDeleteKeepLastOpened() = runTest {
+    fun movedItemFolderIsFollowedAndDeleteKeepsRecord() = runTest {
         val fixture = started()
         val opened = ROOT_ITEMS[0].id
         fixture.controller.openItem(ItemRef(ROOT_ID, opened))
@@ -218,6 +240,9 @@ class CloudMarksControllerLastOpenedTest {
         fixture.controller.moveItems(ROOT_ID, listOf(opened), FOLDER_A)
         runCurrent()
         assertEquals(WriteOutcome.Written, fixture.state.write.outcome)
+        assertEquals(LastOpenedItem(opened, FOLDER_A), fixture.state.lastOpenedItem)
+        assertEquals(LastOpenedItem(opened, FOLDER_A), fixture.recordedLastOpened())
+
         fixture.controller.openFolder(FOLDER_A)
         runCurrent()
         fixture.controller.selectItem(opened, SelectionMode.SINGLE)
@@ -225,7 +250,30 @@ class CloudMarksControllerLastOpenedTest {
         runCurrent()
         assertEquals(WriteOutcome.Written, fixture.state.write.outcome)
 
-        assertEquals(opened, fixture.state.lastOpenedItemId)
-        assertEquals(opened, fixture.recordedLastOpened())
+        assertEquals(LastOpenedItem(opened, FOLDER_A), fixture.state.lastOpenedItem)
+        assertEquals(LastOpenedItem(opened, FOLDER_A), fixture.recordedLastOpened())
+    }
+
+    // ほかの書き手が最後に開いた項目を別のフォルダへ移したあと、読み直して元のフォルダに無くても、記録は替えない。
+    // 移した先のフォルダの項目を読むと、そのフォルダを状態と記録に入れる
+    @Test
+    fun itemMovedByOtherWriterIsFollowedWhenDestinationIsRead() = runTest {
+        val fixture = started()
+        fixture.controller.openItem(rootItemRef(1))
+        runCurrent()
+        fixture.store.replaceItemsAsOtherWriter(ROOT_ID, fileId(30), listOf(ROOT_ITEMS[0]))
+        fixture.store.replaceItemsAsOtherWriter(FOLDER_A, fileId(31), A_ITEMS + ROOT_ITEMS[1])
+
+        fixture.controller.reload()
+        runCurrent()
+        assertEquals(FolderReadResult.Loaded(listOf(ROOT_ITEMS[0])), fixture.state.browse.currentItems)
+        assertEquals(openedInRoot(1), fixture.state.lastOpenedItem)
+        assertEquals(openedInRoot(1), fixture.recordedLastOpened())
+
+        fixture.controller.openFolder(FOLDER_A)
+        runCurrent()
+        assertIs<FolderReadResult.Loaded>(fixture.state.browse.currentItems)
+        assertEquals(LastOpenedItem(ROOT_ITEMS[1].id, FOLDER_A), fixture.state.lastOpenedItem)
+        assertEquals(LastOpenedItem(ROOT_ITEMS[1].id, FOLDER_A), fixture.recordedLastOpened())
     }
 }

@@ -139,7 +139,7 @@ class CloudMarksControllerShareTest {
 
         assertEquals(listOf(ROOT_ITEMS[1].url), fixture.sharer.openedUrls)
         assertEquals(setOf(ROOT_ITEMS[0].id), fixture.state.browse.selectedItemIds)
-        assertEquals(ROOT_ITEMS[1].id, fixture.state.lastOpenedItemId)
+        assertEquals(ROOT_ITEMS[1].id, fixture.state.lastOpenedItem?.itemId)
     }
 
     // 項目を指定して共有すると、選んでいる項目ではなく指定した項目の URL とタイトルを渡し、選んでいる項目も、最後に開いた項目も変えない
@@ -153,7 +153,7 @@ class CloudMarksControllerShareTest {
 
         assertEquals(listOf(ROOT_ITEMS[0].url to ROOT_ITEMS[0].title), fixture.sharer.shared)
         assertEquals(setOf(ROOT_ITEMS[1].id), fixture.state.browse.selectedItemIds)
-        assertNull(fixture.state.lastOpenedItemId)
+        assertNull(fixture.state.lastOpenedItem)
     }
 
     // 項目を指定して渡すときも、受け取れるアプリが無いか、ほかの理由で出せなければ知らせる
@@ -192,7 +192,7 @@ class CloudMarksControllerShareTest {
         withoutSharer.controller.shareItem(ROOT_ITEMS[0].id)
         runCurrent()
         assertNull(withoutSharer.state.browserNotice)
-        assertNull(withoutSharer.state.lastOpenedItemId)
+        assertNull(withoutSharer.state.lastOpenedItem)
     }
 
     // 項目をほかのアプリで開く仕組みが無ければ、何もせず、選んでいる項目も変えない

@@ -323,7 +323,7 @@ class SearchScreenTest {
         waitForIdle()
 
         assertEquals(listOf(FakeBrowserOpener.OpenRequest(CHROME, tabsOf(listOf(item(3))), TabLoading())), fixture.browserOpener.opened)
-        assertEquals(item(3).id, fixture.state.lastOpenedItemId)
+        assertEquals(item(3).id, fixture.state.lastOpenedItem?.itemId)
         assertNotNull(fixture.state.browse.search)
     }
 
@@ -710,7 +710,7 @@ class SearchTouchScreenTest {
         tapText(OPEN_LABEL)
 
         assertEquals(listOf(CHROME.name to listOf(item(3).url)), fixture.browserOpener.openedUrls)
-        assertEquals(item(3).id, fixture.state.lastOpenedItemId)
+        assertEquals(item(3).id, fixture.state.lastOpenedItem?.itemId)
     }
 
     // 長押しのメニューの「アプリを選んで開く」と「共有」は、開いているフォルダでないフォルダのその項目を渡す

@@ -127,6 +127,36 @@ data class BrowseState(
     fun loadedItemOf(ref: ItemRef): Item? = loadedItemsOf(ref.folderId).firstOrNull { it.id == ref.itemId }
 
     /**
+     * 項目 [itemId] を持つフォルダを、フォルダの読めた項目（[loadedItemsOf]。溜めた削除の項目は除く）から探す。
+     * 持つフォルダが複数あれば、ツリーの行きがけ順で最初のもの。見つからなければ null。
+     */
+    fun loadedFolderOfItem(itemId: String): String? =
+        tree?.state?.foldersInPreorder().orEmpty()
+            .map { it.id }
+            .firstOrNull { folderId -> loadedItemsOf(folderId).any { it.id == itemId } }
+
+    /**
+     * 項目 [itemId] が入っているフォルダ。フォルダの読めた項目で見つかれば（[loadedFolderOfItem]）、そのフォルダ。
+     * 見つからなければ、記録したフォルダ [recordedFolderId]。ただし、それがいまのツリーに無いか null なら null。
+     * 記録したフォルダの項目を読めていれば、項目はそこにも無い（溜めた削除の項目を含む）ので null。
+     */
+    fun folderOfItem(itemId: String, recordedFolderId: String?): String? =
+        loadedFolderOfItem(itemId) ?: recordedFolderId?.takeIf {
+            tree?.state?.folders?.containsKey(it) == true && folderReads[it] !is FolderReadResult.Loaded
+        }
+
+    /**
+     * ルートフォルダから、項目 [itemId] が入っているフォルダ（[folderOfItem]）までのフォルダ。そのフォルダ自身と祖先のうち、
+     * ルートフォルダを除くもの。項目がルートフォルダの直下にあるか、ツリーが無いか、入っているフォルダが決まらなければ空。
+     */
+    fun foldersContainingItem(itemId: String, recordedFolderId: String?): Set<String> {
+        val treeState = tree?.state ?: return emptySet()
+        return folderOfItem(itemId, recordedFolderId)
+            ?.let { folderId -> (treeState.ancestorsOf(folderId) + folderId).toSet() - treeState.rootId }
+            .orEmpty()
+    }
+
+    /**
      * フォルダ [folderId] の直下の項目の数。溜めた削除の項目は数えない。ツリーに無いフォルダは 0。
      *
      * 項目を読んであれば、読めた項目のうち溜めた削除でないものの数。読んでいなければ、マニフェストの `count` から、

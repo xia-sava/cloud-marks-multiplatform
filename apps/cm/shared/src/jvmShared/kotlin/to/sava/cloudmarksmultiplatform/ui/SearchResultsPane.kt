@@ -39,7 +39,8 @@ private fun resultKeyOf(ref: ItemRef): String = "${ref.folderId}/${ref.itemId}"
  * （[unreadableFoldersNotice]）を出す。帯に閉じるボタンは置かない。
  * 右端に縦のスクロールバー（[ListVerticalScrollbar]）を出す。
  *
- * @param lastOpenedItemId 最後に開いた項目の ID（[to.sava.cloudmarksmultiplatform.app.AppState.lastOpenedItemId]）。覚えていなければ null
+ * @param lastOpenedItemId 最後に開いた項目の ID（[to.sava.cloudmarksmultiplatform.app.AppState.lastOpenedItem] の
+ * [to.sava.cloudmarksmultiplatform.app.LastOpenedItem.itemId]）。覚えていなければ null
  * @param listState スクロール位置。入力した語が替わったら、呼ぶ側が新しいものを渡す
  * @param actions データを変える操作の入口
  * @param browserActions 項目をブラウザで開く操作の入口

@@ -147,6 +147,14 @@ sealed interface BrowserNotice {
 }
 
 /**
+ * 最後に開いた項目。端末ごとの記録。
+ *
+ * @property itemId 項目の ID
+ * @property folderId 項目が入っているフォルダの ID。分からなければ null
+ */
+data class LastOpenedItem(val itemId: String, val folderId: String?)
+
+/**
  * 画面全体の状態。
  *
  * @property write データを変える操作の、書き込みの進み具合と結果。以前の状態に戻すことも、データを変える操作と同じく扱う
@@ -159,8 +167,10 @@ sealed interface BrowserNotice {
  * 共有の行を出さない
  * @property browsers この端末に入っているブラウザ。項目とフォルダのメニューに、ブラウザで開く行として並べる
  * @property browserNotice 項目をブラウザかほかのアプリで開こうとして（共有を含む）、利用者に伝えること。無いか、閉じたら null
- * @property lastOpenedItemId 最後に開いた項目の ID。端末ごとの記録で、リストのその項目の行を強調する。項目が消えたり別のフォルダへ
- * 移ったりしても替えない。覚えていなければ null
+ * @property lastOpenedItem 最後に開いた項目。端末ごとの記録で、リストのその項目の行と、ルートフォルダからその項目が入っているフォルダまでの
+ * フォルダ（ルートフォルダは除く。[BrowseState.foldersContainingItem]）の、ツリーの行とリストの子のフォルダの行を強調する。
+ * 項目が消えても替えない。フォルダの読めた項目で、記録したフォルダと別のフォルダに見つかれば、記録したフォルダをそのフォルダに替える
+ * （[CloudMarksController]）。覚えていなければ null
  */
 data class AppState(
     val screen: Screen = Screen.STARTING,
@@ -174,7 +184,7 @@ data class AppState(
     val sharesItems: Boolean = false,
     val browsers: List<Browser> = emptyList(),
     val browserNotice: BrowserNotice? = null,
-    val lastOpenedItemId: String? = null,
+    val lastOpenedItem: LastOpenedItem? = null,
 ) {
     /** 端末ごとの設定。 */
     val deviceSettings: DeviceSettings get() = DeviceSettings(displayScale, tabLoading)

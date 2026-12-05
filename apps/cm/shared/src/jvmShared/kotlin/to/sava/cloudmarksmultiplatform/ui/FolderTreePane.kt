@@ -61,7 +61,8 @@ private const val DISABLED_CONTENT_ALPHA = 0.38f
 /**
  * メインの画面の、フォルダのツリー。マニフェストだけで描き、開いているノードの子だけを平らにして並べる。
  * ルートフォルダは最上段に、家のアイコンと「トップ」で出す。開いているフォルダの行を強調し、開いているフォルダが替わったら、
- * その行が見える位置までスクロールする。
+ * その行が見える位置までスクロールする。ルートフォルダから最後に開いた項目が入っているフォルダまでのフォルダ
+ * （[foldersContainingLastOpenedItem]）の行は、開いているフォルダの行と違う色で強調する。
  *
  * 行を右クリックするとフォルダのメニュー（[FolderContextMenu]）を出す。タッチの画面（[LocalTouchScreen]）では、行を長押ししても出す。
  * [dragsToMove] のプラットフォームでは、ルートフォルダ以外の行を
@@ -72,6 +73,8 @@ private const val DISABLED_CONTENT_ALPHA = 0.38f
  * ドラッグしているあいだは、中へ移すならその行を強調し、並べ替えるならその行の端に、挿入先の深さで字下げした線を引く。
  * ポインターがツリーの上下の端にあれば、その向きへスクロールし続ける（[moveDropTargets]）。
  *
+ * @param foldersContainingLastOpenedItem ルートフォルダから最後に開いた項目が入っているフォルダまでのフォルダ。ルートフォルダは含まない
+ * （[BrowseState.foldersContainingItem]）
  * @param listState スクロール位置
  * @param actions データを変える操作の入口
  * @param browserActions 項目をブラウザで開く操作の入口
@@ -81,6 +84,7 @@ private const val DISABLED_CONTENT_ALPHA = 0.38f
 @Composable
 internal fun FolderTreePane(
     browse: BrowseState,
+    foldersContainingLastOpenedItem: Set<String>,
     listState: LazyListState,
     actions: OperationActions,
     browserActions: BrowserActions,
@@ -106,6 +110,7 @@ internal fun FolderTreePane(
         OperableFolderTreeRow(
             row = row,
             current = row.folderId == browse.currentFolderId,
+            containsLastOpenedItem = row.folderId in foldersContainingLastOpenedItem,
             itemCount = browse.itemCountOf(row.folderId),
             actions = actions,
             browserActions = browserActions,
@@ -165,12 +170,14 @@ internal fun LazyListState.isFullyVisible(key: String?): Boolean {
  * 強調し、この行の端が挿入する位置なら、その端に、挿入先の深さの行と同じだけ字下げした線を引く。
  *
  * @param current 開いているフォルダの行か
+ * @param containsLastOpenedItem ルートフォルダから最後に開いた項目が入っているフォルダまでのフォルダ（ルートフォルダを除く）の行か
  * @param itemCount 行のフォルダの直下の項目の数（溜めた削除の項目は数えない。[BrowseState.itemCountOf]）
  */
 @Composable
 private fun OperableFolderTreeRow(
     row: FolderTreeRow,
     current: Boolean,
+    containsLastOpenedItem: Boolean,
     itemCount: Int,
     actions: OperationActions,
     browserActions: BrowserActions,
@@ -195,6 +202,7 @@ private fun OperableFolderTreeRow(
             row = row,
             highlighted = current,
             dropTarget = mark != null && mark.line == null,
+            containsLastOpenedItem = containsLastOpenedItem,
             onOpen = onOpen,
             onToggle = onToggle,
             onLongClick = folderMenuOnLongPress(touchScreen, menu, browserActions.onMenuOpen),
@@ -221,6 +229,8 @@ private fun OperableFolderTreeRow(
  * @param modifier 行に付ける、押す操作の扱い
  * @param enabled 行を押せるか。偽なら、アイコンと名前を薄くする。開閉ボタンは押せる
  * @param dropTarget ドラッグして移すものを、この行のフォルダの中へ移すか。そうなら、[highlighted] と違う色で強調する
+ * @param containsLastOpenedItem ルートフォルダから最後に開いた項目が入っているフォルダまでのフォルダ（ルートフォルダを除く）の行か。
+ * そうなら、[dropTarget] でも [highlighted] でもなければ、最後に開いた項目の行と同じ色で強調する。メインの画面のツリーだけが渡す
  * @param onLongClick 行を長押ししたとき。null なら長押しを扱わない
  */
 @Composable
@@ -232,11 +242,13 @@ internal fun FolderTreeRowView(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     dropTarget: Boolean = false,
+    containsLastOpenedItem: Boolean = false,
     onLongClick: (() -> Unit)? = null,
 ) {
     val background = when {
         dropTarget -> MaterialTheme.colorScheme.primaryContainer
         highlighted -> MaterialTheme.colorScheme.secondaryContainer
+        containsLastOpenedItem -> MaterialTheme.colorScheme.tertiaryContainer
         else -> Color.Transparent
     }
     val contentColor = LocalContentColor.current.let { if (enabled) it else it.copy(alpha = DISABLED_CONTENT_ALPHA) }

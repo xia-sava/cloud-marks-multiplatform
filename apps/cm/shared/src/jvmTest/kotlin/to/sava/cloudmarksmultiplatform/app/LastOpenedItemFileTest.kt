@@ -2,6 +2,7 @@ package to.sava.cloudmarksmultiplatform.app
 
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
+import to.sava.cloudmarksmultiplatform.sync.folderId
 import to.sava.cloudmarksmultiplatform.sync.itemId
 import java.nio.file.Files
 import java.nio.file.Path
@@ -29,25 +30,41 @@ class LastOpenedItemFileTest {
         Files.writeString(path, text)
     }
 
-    // 書いた ID を読み直すと、同じ ID が返る。書き直すと新しい ID に替わる。親のディレクトリが無ければ作り、一時ファイルを残さない
+    // 書いた項目とフォルダを読み直すと、同じものが返る。書き直すと新しいものに替わる。親のディレクトリが無ければ作り、一時ファイルを残さない
     @Test
-    fun writtenIdReadsBack() {
-        file().write(itemId(1))
-        assertEquals(itemId(1), file().read())
+    fun writtenItemReadsBack() {
+        file().write(LastOpenedItem(itemId(1), folderId(1)))
+        assertEquals(LastOpenedItem(itemId(1), folderId(1)), file().read())
 
-        file().write(itemId(2))
-        assertEquals(itemId(2), file().read())
+        file().write(LastOpenedItem(itemId(2), folderId(2)))
+        assertEquals(LastOpenedItem(itemId(2), folderId(2)), file().read())
 
         assertEquals(listOf("last-opened-item.json"), directory.listDirectoryEntries().map { it.name })
         assertEquals(emptyList(), logs)
     }
 
-    // ファイルには、ID を itemId の欄に書く
+    // ファイルには、項目の ID を itemId の欄に、フォルダの ID を folderId の欄に書く。フォルダが分からなければ folderId の欄は書かない
     @Test
-    fun idIsWrittenAsJson() {
-        file().write(itemId(1))
+    fun itemIsWrittenAsJson() {
+        val cases = listOf(
+            LastOpenedItem(itemId(1), folderId(1)) to """{"itemId":"${itemId(1)}","folderId":"${folderId(1)}"}""",
+            LastOpenedItem(itemId(1), null) to """{"itemId":"${itemId(1)}"}""",
+        )
+        cases.forEach { (item, expected) ->
+            file().write(item)
 
-        assertEquals("""{"itemId":"${itemId(1)}"}""", Files.readString(path))
+            assertEquals(expected, Files.readString(path), item.toString())
+            assertEquals(item, file().read(), item.toString())
+        }
+    }
+
+    // folderId の欄が無い記録も読み、フォルダは分からない（null）ものとする。ログには書かない
+    @Test
+    fun recordWithoutFolderIdHasUnknownFolder() {
+        placeRaw("""{"itemId":"${itemId(1)}"}""")
+
+        assertEquals(LastOpenedItem(itemId(1), null), file().read())
+        assertEquals(emptyList(), logs)
     }
 
     // ファイルが無ければ、覚えていないもの（null）とする。ログには書かない
@@ -57,8 +74,8 @@ class LastOpenedItemFileTest {
         assertEquals(emptyList(), logs)
     }
 
-    // 記録の形でなければ（JSON でない・オブジェクトでない・itemId が無いか文字列でない・小文字の UUID の形でない）、覚えていないものとし、
-    // ログに書く
+    // 記録の形でなければ（JSON でない・オブジェクトでない・itemId が無いか文字列でない・folderId が文字列でない・
+    // 小文字の UUID の形でない）、覚えていないものとし、ログに書く。folderId だけが形に合わなくても、記録全体を読まない
     @Test
     fun brokenRecordIsNullAndLogged() {
         val cases = listOf(
@@ -69,6 +86,10 @@ class LastOpenedItemFileTest {
             """{"itemId":null}""",
             """{"itemId":"not-a-uuid"}""",
             """{"itemId":"ABCDEF00-0000-4000-8000-000000000001"}""",
+            """{"itemId":"not-a-uuid","folderId":"${folderId(1)}"}""",
+            """{"itemId":"${itemId(1)}","folderId":1}""",
+            """{"itemId":"${itemId(1)}","folderId":"not-a-uuid"}""",
+            """{"itemId":"${itemId(1)}","folderId":"ABCDEF00-0000-4000-8000-000000000001"}""",
         )
         cases.forEach { text ->
             logs.clear()
@@ -82,9 +103,9 @@ class LastOpenedItemFileTest {
     // 知らない欄は無視して読む
     @Test
     fun unknownKeysAreIgnored() {
-        placeRaw("""{"itemId":"${itemId(1)}","other":true}""")
+        placeRaw("""{"itemId":"${itemId(1)}","folderId":"${folderId(1)}","other":true}""")
 
-        assertEquals(itemId(1), file().read())
+        assertEquals(LastOpenedItem(itemId(1), folderId(1)), file().read())
         assertEquals(emptyList(), logs)
     }
 
@@ -103,7 +124,7 @@ class LastOpenedItemFileTest {
     fun writeFailureIsLogged() {
         Files.createDirectories(path.resolve("child"))
 
-        file().write(itemId(1))
+        file().write(LastOpenedItem(itemId(1), folderId(1)))
 
         assertEquals(1, logs.size)
         assertTrue(logs.single().startsWith("最後に開いた項目の記録を書けなかった"))

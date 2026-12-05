@@ -85,8 +85,8 @@ class AppFiles(
     val browsersWithExtensionFile: Path get() = stateDirectory.resolve(BROWSERS_WITH_EXTENSION_FILE_NAME)
 
     /**
-     * 最後に開いた項目の記録。デスクトップのアプリと Android のアプリが、項目を 1 つだけ開いたときに書き、次の起動で読む。
-     * 端末ごとの記録で、S3 に載せない。
+     * 最後に開いた項目と、その項目が入っているフォルダの記録。デスクトップのアプリと Android のアプリが、項目を 1 つだけ開いたときと、
+     * その項目が別のフォルダに見つかったときに書き、次の起動で読む。端末ごとの記録で、S3 に載せない。
      */
     val lastOpenedItemFile: Path get() = stateDirectory.resolve(LAST_OPENED_ITEM_FILE_NAME)
 

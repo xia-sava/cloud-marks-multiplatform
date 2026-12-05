@@ -192,7 +192,7 @@ class TouchScreenTest {
         tapText(OPEN_LABEL)
 
         assertEquals(listOf(CHROME.name to listOf(item(2).url)), fixture.browserOpener.openedUrls)
-        assertEquals(item(2).id, fixture.state.lastOpenedItemId)
+        assertEquals(item(2).id, fixture.state.lastOpenedItem?.itemId)
         assertEquals(emptySet(), fixture.state.browse.selectedItemIds)
         onNodeWithText(SELECT_LABEL).assertDoesNotExist()
         assertNormalTopBar()
@@ -206,7 +206,7 @@ class TouchScreenTest {
         tapText(OPEN_LABEL)
 
         assertEquals(listOf(CHROME.name to listOf(item(1).url)), fixture.browserOpener.openedUrls)
-        assertEquals(item(1).id, fixture.state.lastOpenedItemId)
+        assertEquals(item(1).id, fixture.state.lastOpenedItem?.itemId)
     }
 
     // 書けないあいだ（読むだけのツリー）は、項目のメニューのタイトルを変更・移動・削除を押せない。開く・アプリを選んで開く・共有・選択は押せる

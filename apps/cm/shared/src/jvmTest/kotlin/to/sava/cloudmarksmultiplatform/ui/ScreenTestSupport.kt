@@ -205,23 +205,48 @@ internal fun ComposeUiTest.clickItemRowWithKey(n: Int, key: Key) {
     onRoot().performKeyInput { keyUp(key) }
 }
 
-/** 行の背景の色を見る、行の上端からの距離（画素）。行の上の余白（8 画素）の中で、文字にかからない。 */
+/**
+ * 行の背景の色を見る、行の上端からの距離（画素）。リストの行では上の余白（8 画素）の中、ツリーの行（高さ 36 画素で、中身を縦の中央に置く）
+ * では中身より上で、文字にかからない。
+ */
 private const val BACKGROUND_SAMPLE_Y = 2
 
 /** マウスを動かして離れる先の、画面の下端からの距離（画素）。リストの行の無いところ。 */
 private const val BLANK_INSET = 40f
 
-/** リストの、項目 [n]（[item]）の行の背景の色。行の右寄り（文字の無いところ）の、上の余白の画素の色。 */
+/** 行 [this] の背景の色。行の右寄り（文字の無いところ）の、上の端の近く（[BACKGROUND_SAMPLE_Y]）の画素の色。 */
 @OptIn(ExperimentalTestApi::class)
-internal fun ComposeUiTest.itemRowBackground(n: Int): Color {
-    val pixels = itemRow(n).captureToImage().toPixelMap()
+private fun SemanticsNodeInteraction.rowBackground(): Color {
+    val pixels = captureToImage().toPixelMap()
     return pixels[pixels.width * 3 / 4, BACKGROUND_SAMPLE_Y]
 }
 
-/** マウスを、リストの行の無いところへ動かす。行にマウスが載っているあいだの色を、行の背景の色と見分けるため。 */
+/** リストの、項目 [n]（[item]）の行の背景の色。行の右寄り（文字の無いところ）の、上の余白の画素の色。 */
 @OptIn(ExperimentalTestApi::class)
-internal fun ComposeUiTest.moveMouseToBlank() {
-    val blank = Offset(itemRow(1).spot(RowSpot.MIDDLE).x, onRoot().fetchSemanticsNode().size.height - BLANK_INSET)
+internal fun ComposeUiTest.itemRowBackground(n: Int): Color = itemRow(n).rowBackground()
+
+/** ツリーの、名前が [name] のフォルダの行（[treeRow]）の背景の色。行の右寄り（文字の無いところ）の、上の端の近くの画素の色。 */
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.treeRowBackground(name: String): Color = treeRow(name).rowBackground()
+
+/**
+ * ツリーの、開いているフォルダ（名前が [name]）の行の背景の色。AppBar の題にも同じ名前が先に出るので、その次のものを見る。
+ * 色を取る位置は [treeRowBackground] と同じ。
+ */
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.currentFolderTreeRowBackground(name: String): Color = onAllNodesWithText(name)[1].rowBackground()
+
+/** リストの、名前が [name] の子のフォルダの行（[listFolderRow]）の背景の色。行の右寄り（文字の無いところ）の、上の余白の画素の色。 */
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.listFolderRowBackground(name: String): Color = listFolderRow(name).rowBackground()
+
+/**
+ * マウスを、リストの行の無いところ（リストにある項目 [n] の行と同じ横の位置の、画面の下の端の近く）へ動かす。
+ * 行にマウスが載っているあいだの色を、行の背景の色と見分けるため。
+ */
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.moveMouseToBlank(n: Int = 1) {
+    val blank = Offset(itemRow(n).spot(RowSpot.MIDDLE).x, onRoot().fetchSemanticsNode().size.height - BLANK_INSET)
     onRoot().performMouseInput { moveTo(blank) }
     waitForIdle()
 }

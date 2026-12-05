@@ -558,7 +558,7 @@ class CloudMarksControllerSearchTest {
                     fixture.browserOpener.opened,
                     name,
                 )
-                assertEquals(middle.id, fixture.state.lastOpenedItemId, name)
+                assertEquals(LastOpenedItem(middle.id, FOLDER_A), fixture.state.lastOpenedItem, name)
             },
             RefCase("指定したブラウザで開く", act = { it.openItem(A_MIDDLE, FIREFOX) }) { fixture, name ->
                 assertEquals(
@@ -566,7 +566,7 @@ class CloudMarksControllerSearchTest {
                     fixture.browserOpener.opened,
                     name,
                 )
-                assertEquals(middle.id, fixture.state.lastOpenedItemId, name)
+                assertEquals(LastOpenedItem(middle.id, FOLDER_A), fixture.state.lastOpenedItem, name)
             },
             RefCase("タイトルを変える", act = { it.renameItem(A_MIDDLE, "renamed") }) { fixture, name ->
                 assertEquals(listOf(THREE_A_ITEMS[0], middle.copy(title = "renamed"), THREE_A_ITEMS[2]), fixture.storedItems(FOLDER_A), name)
@@ -574,11 +574,11 @@ class CloudMarksControllerSearchTest {
             },
             RefCase("ほかのアプリで開く", act = { it.openItemInOtherApp(A_MIDDLE) }) { fixture, name ->
                 assertEquals(listOf(middle.url), fixture.sharer.openedUrls, name)
-                assertEquals(middle.id, fixture.state.lastOpenedItemId, name)
+                assertEquals(LastOpenedItem(middle.id, FOLDER_A), fixture.state.lastOpenedItem, name)
             },
             RefCase("共有する", act = { it.shareItem(A_MIDDLE) }) { fixture, name ->
                 assertEquals(listOf(middle.url to middle.title), fixture.sharer.shared, name)
-                assertNull(fixture.state.lastOpenedItemId, name)
+                assertNull(fixture.state.lastOpenedItem, name)
             },
         )
         cases.forEach { (name, act, check) ->

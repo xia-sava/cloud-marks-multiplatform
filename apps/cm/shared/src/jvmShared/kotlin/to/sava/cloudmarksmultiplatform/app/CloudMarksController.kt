@@ -124,8 +124,12 @@ private const val MAX_CONCURRENT_FOLDER_READS = 4
  * 裏で古いファイルの削除を走らせる。結果はログにだけ書く。
  *
  * 項目をブラウザで開くこと、ほかのアプリで開くこと、共有することは、データを変えないので、書いている最中も、読むだけのツリーでも受け付ける。
- * 項目を 1 つだけ開けたら（既定のブラウザ・選んだブラウザ・ほかのアプリで）、その項目を最後に開いた項目（[AppState.lastOpenedItemId]）として
- * 覚え、最後に開いた項目の記録のファイルに書く。開けなかったとき、2 つ以上をまとめて開いたとき、共有したときは替えない。
+ * 項目を 1 つだけ開けたら（既定のブラウザ・選んだブラウザ・ほかのアプリで）、その項目と、その項目が入っているフォルダを、最後に開いた項目
+ * （[AppState.lastOpenedItem]）として覚え、最後に開いた項目の記録のファイルに書く。開けなかったとき、2 つ以上をまとめて開いたとき、
+ * 共有したときは替えない。
+ * 最後に開いた項目が、フォルダの読めた項目（溜めた削除の項目は除く）で、記録したフォルダと別のフォルダに見つかれば
+ * （[BrowseState.loadedFolderOfItem]）、記録したフォルダをそのフォルダに替え、記録のファイルにも書く。見つからなければ替えない。
+ * ほかの書き手が項目を移したあとは、移動先のフォルダの項目を読んだときに替わる。
  *
  * @param connect 設定から S3 への接続を作る。[ioDispatcher] で呼ぶ
  * @param log 利用者への誤りとしては見せない失敗と、古いファイルの削除の結果を書く。認証情報は渡さない
@@ -204,6 +208,13 @@ class CloudMarksController(
         scope.launch(start = CoroutineStart.LAZY) { storageChanges.collect { reread(clearsWriteOutcome = false) } }
 
     /**
+     * [state] を集めて、変わるたびに、最後に開いた項目のフォルダを、フォルダの読めた項目で見つけたフォルダに替える処理
+     * （[followLastOpenedItem]）。[start] で走り始め、[close] で取り消す。
+     */
+    private val lastOpenedItemFollowing: Job =
+        scope.launch(start = CoroutineStart.LAZY) { state.collect { followLastOpenedItem(it) } }
+
+    /**
      * S3 への接続と、その設定、それを使う処理を走らせるスコープ。スコープは [scope] の子で、1 つの処理の失敗がほかを止めない。
      * 接続を替えるときと閉じるときは、スコープを取り消してから接続を閉じる。
      */
@@ -215,15 +226,17 @@ class CloudMarksController(
      * 設定を読めたら S3 への接続を作り、その接続先の溜めた削除の記録を読んでメインの画面を出し、マニフェストとルートフォルダの項目を読む。
      * 読み書きできるツリーとして読めたら、溜めた削除を書く（[flushPendingDeletes]）。
      * 設定がまだ無いか読めなければ、設定の画面を出して理由を見せる。認証情報を復号できなかったときは、復号できなかった理由をログにだけ書く。
-     * あわせて [storageChanges] を集め始め、この端末に入っているブラウザを読む（[refreshBrowsers]）。
+     * あわせて [storageChanges] を集め始め、最後に開いた項目のフォルダを替える処理（[followLastOpenedItem]）を走らせ始め、
+     * この端末に入っているブラウザを読む（[refreshBrowsers]）。
      */
     fun start() {
         storageChangeWatching.start()
+        lastOpenedItemFollowing.start()
         refreshBrowsers()
         scope.launch {
-            val (device, lastOpenedItemId) = withContext(ioDispatcher) { deviceSettingsFile.read() to lastOpenedItemFile.read() }
+            val (device, lastOpenedItem) = withContext(ioDispatcher) { deviceSettingsFile.read() to lastOpenedItemFile.read() }
             update {
-                it.copy(displayScale = device.displayScale, tabLoading = device.tabLoading, lastOpenedItemId = lastOpenedItemId)
+                it.copy(displayScale = device.displayScale, tabLoading = device.tabLoading, lastOpenedItem = lastOpenedItem)
             }
             val read = withContext(ioDispatcher) { settingsFile.read() }
             if (read !is SettingsReadResult.Found) {
@@ -575,27 +588,29 @@ class CloudMarksController(
      *
      * この端末に入っているブラウザ（[AppState.browsers]）に既定のブラウザがあれば、メニューでそのブラウザを選んだときと同じく
      * [openInBrowser] で開く。無ければ、ブラウザを調べずに既定のブラウザで開く（[BrowserOpener.openInDefaultBrowser]）。
-     * 開けたら、その項目を最後に開いた項目として覚える（[rememberOpenedItem]）。起動できなければ知らせる。
+     * 開けたら、その項目とそのフォルダを最後に開いた項目として覚える（[rememberOpenedItem]）。起動できなければ知らせる。
      */
     fun openItem(ref: ItemRef) {
         val item = state.value.browse.loadedItemOf(ref) ?: return
         state.value.browsers.firstOrNull { it.isDefault }?.let { browser ->
-            openInBrowser(browser, listOf(item))
+            openInBrowser(browser, listOf(item), ref.folderId)
             return
         }
         updateBrowserNotice(null)
         scope.launch {
             when (browserOpener.openInDefaultBrowser(item.url)) {
-                BrowserOpenResult.Opened -> rememberOpenedItem(item.id)
+                BrowserOpenResult.Opened -> rememberOpenedItem(item.id, ref.folderId)
                 is BrowserOpenResult.LaunchFailed -> updateBrowserNotice(BrowserNotice.DefaultBrowserLaunchFailed)
                 BrowserOpenResult.CommandUndelivered -> Unit
             }
         }
     }
 
-    /** 選んでいる項目を、表示の並び順に [browser] で開く（[openInBrowser]）。 */
+    /** 選んでいる項目を、表示の並び順に [browser] で開く（[openInBrowser]）。フォルダを開いていなければ何もしない。 */
     fun openSelectedItems(browser: Browser) {
-        openInBrowser(browser, state.value.browse.selectedItems)
+        val browse = state.value.browse
+        val folderId = browse.currentFolderId ?: return
+        openInBrowser(browser, browse.selectedItems, folderId)
     }
 
     /**
@@ -604,7 +619,7 @@ class CloudMarksController(
      */
     fun openItem(ref: ItemRef, browser: Browser) {
         val item = state.value.browse.loadedItemOf(ref) ?: return
-        openInBrowser(browser, listOf(item))
+        openInBrowser(browser, listOf(item), ref.folderId)
     }
 
     /**
@@ -620,13 +635,13 @@ class CloudMarksController(
         val tree = browse.tree ?: return
         if (browse.itemCountOf(folderId) == 0) return
         (browse.folderReads[folderId] as? FolderReadResult.Loaded)?.let { loaded ->
-            openInBrowser(browser, browse.shownItems(folderId, loaded.items))
+            openInBrowser(browser, browse.shownItems(folderId, loaded.items), folderId)
             return
         }
         val connection = active ?: return
         connection.scope.launch {
             when (val read = connection.connection.sync.readFolder(tree, folderId)) {
-                is FolderReadResult.Loaded -> openInBrowser(browser, state.value.browse.shownItems(folderId, read.items))
+                is FolderReadResult.Loaded -> openInBrowser(browser, state.value.browse.shownItems(folderId, read.items), folderId)
                 is FolderReadResult.Broken -> updateBrowserNotice(BrowserNotice.FolderBroken(read.problem))
                 is FolderReadResult.Failed -> updateBrowserNotice(BrowserNotice.FolderReadFailed(read.failure))
                 FolderReadResult.Missing -> readTree(
@@ -667,11 +682,13 @@ class CloudMarksController(
 
     /**
      * 項目 [ref] を、開けるアプリの一覧を出して開く（[ItemSharer.openInOtherApp]）。開いているフォルダでないフォルダの項目も開ける。
-     * 選んでいる項目は変えない。一覧を出せたら、その項目を最後に開いた項目として覚える（[rememberOpenedItem]）。
+     * 選んでいる項目は変えない。一覧を出せたら、その項目とそのフォルダを最後に開いた項目として覚える（[rememberOpenedItem]）。
      * 受け取れるアプリが無いか、ほかの理由で開けなければ知らせる（[handOverItem]）。
      */
     fun openItemInOtherApp(ref: ItemRef) {
-        handOverItem(ref, onShown = { item -> rememberOpenedItem(item.id) }) { sharer, item -> sharer.openInOtherApp(item.url) }
+        handOverItem(ref, onShown = { item -> rememberOpenedItem(item.id, ref.folderId) }) { sharer, item ->
+            sharer.openInOtherApp(item.url)
+        }
     }
 
     /** 開いているフォルダの項目 [itemId] を共有する。開いているフォルダと [itemId] の組で `shareItem(ref)` を呼ぶ。 */
@@ -738,9 +755,13 @@ class CloudMarksController(
         }
     }
 
-    /** [storageChanges] を集める処理と走っている読み書きを取り消し、S3 のクライアントと [favicons] を閉じる。 */
+    /**
+     * [storageChanges] を集める処理と、最後に開いた項目のフォルダを替える処理と、走っている読み書きを取り消し、
+     * S3 のクライアントと [favicons] を閉じる。
+     */
     override fun close() {
         storageChangeWatching.cancel()
+        lastOpenedItemFollowing.cancel()
         active?.let { previous ->
             previous.scope.cancel()
             previous.connection.close()
@@ -1215,27 +1236,39 @@ class CloudMarksController(
     }
 
     /**
-     * 項目 [itemId] を最後に開いた項目として、すぐに状態へ入れ、最後に開いた項目の記録のファイルに書く。いまと同じなら何もしない。
+     * フォルダ [folderId] の項目 [itemId] を最後に開いた項目として、すぐに状態へ入れ、最後に開いた項目の記録のファイルに書く。
+     * いまと同じ項目で同じフォルダなら何もしない。
      * 書けなければログに書き、利用者には見せない。続けて替えても、書き込みは 1 つずつ順に行い、それぞれ書くときの最後に開いた項目を書くので、
-     * 最後に替えた項目がファイルに残る。
+     * 最後に替えた項目とフォルダがファイルに残る。
      */
-    private fun rememberOpenedItem(itemId: String) {
-        if (state.value.lastOpenedItemId == itemId) return
-        update { it.copy(lastOpenedItemId = itemId) }
+    private fun rememberOpenedItem(itemId: String, folderId: String) {
+        val opened = LastOpenedItem(itemId, folderId)
+        if (state.value.lastOpenedItem == opened) return
+        update { it.copy(lastOpenedItem = opened) }
         scope.launch {
             withContext(ioDispatcher) {
-                lastOpenedItemWriting.withLock { state.value.lastOpenedItemId?.let(lastOpenedItemFile::write) }
+                lastOpenedItemWriting.withLock { state.value.lastOpenedItem?.let(lastOpenedItemFile::write) }
             }
         }
     }
 
     /**
-     * [items] を、その並びで [browser] で開く。項目が無ければ何もしない。2 つ以上で、[browser] がまとめて開けなければ何もしない
-     * （メニューでは押せない）。開き始めるときに、前に知らせたことを消す。
-     * 1 つだけを開けたら、その項目を最後に開いた項目として覚える（[rememberOpenedItem]）。2 つ以上を開いたときは替えない。
+     * 状態 [current] の最後に開いた項目が、フォルダの読めた項目（溜めた削除の項目は除く）で、記録したフォルダと別のフォルダに見つかれば
+     * （[BrowseState.loadedFolderOfItem]）、記録したフォルダをそのフォルダに替える（[rememberOpenedItem]）。
+     * 最後に開いた項目が無いか、見つからなければ何もしない。
+     */
+    private fun followLastOpenedItem(current: AppState) {
+        val opened = current.lastOpenedItem ?: return
+        current.browse.loadedFolderOfItem(opened.itemId)?.let { folderId -> rememberOpenedItem(opened.itemId, folderId) }
+    }
+
+    /**
+     * フォルダ [folderId] の項目 [items] を、その並びで [browser] で開く。項目が無ければ何もしない。2 つ以上で、[browser] がまとめて
+     * 開けなければ何もしない（メニューでは押せない）。開き始めるときに、前に知らせたことを消す。
+     * 1 つだけを開けたら、その項目と [folderId] を最後に開いた項目として覚える（[rememberOpenedItem]）。2 つ以上を開いたときは替えない。
      * 起動できなかったか、まとめて開くコマンドが拡張機能に届かなかったかもしれなければ知らせる。
      */
-    private fun openInBrowser(browser: Browser, items: List<Item>) {
+    private fun openInBrowser(browser: Browser, items: List<Item>, folderId: String) {
         if (items.isEmpty()) return
         if (items.size > 1 && !browser.opensMultipleItems) return
         updateBrowserNotice(null)
@@ -1243,7 +1276,7 @@ class CloudMarksController(
         val tabLoading = state.value.tabLoading
         scope.launch {
             when (val result = browserOpener.openInBrowser(browser, tabs, tabLoading)) {
-                BrowserOpenResult.Opened -> items.singleOrNull()?.let { rememberOpenedItem(it.id) }
+                BrowserOpenResult.Opened -> items.singleOrNull()?.let { rememberOpenedItem(it.id, folderId) }
                 is BrowserOpenResult.LaunchFailed -> updateBrowserNotice(BrowserNotice.LaunchFailed(browser.name, result.detail))
                 BrowserOpenResult.CommandUndelivered -> updateBrowserNotice(BrowserNotice.CommandUndelivered(browser.name))
             }
@@ -1302,7 +1335,7 @@ class CloudMarksController(
             updateBrowserNotice(BrowserNotice.FolderBroken(problem))
             return
         }
-        tree.state.items[folderId]?.let { items -> openInBrowser(browser, state.value.browse.shownItems(folderId, items)) }
+        tree.state.items[folderId]?.let { items -> openInBrowser(browser, state.value.browse.shownItems(folderId, items), folderId) }
     }
 
     /** 保存済みの設定 [settings] を開いたときの、設定の画面。 */

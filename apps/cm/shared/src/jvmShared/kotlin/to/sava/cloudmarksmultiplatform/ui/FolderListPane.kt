@@ -98,7 +98,8 @@ private const val STATUS_KEY = "status"
  * 項目は 1 行に、タイトルとその右の URL を並べ、折り返さずに、行ごとに横へずらして見られるようにする。
  * 項目の行の左には、favicon（[ItemFavicon]）を描く。
  * 選んでいる項目の行と、最後に開いた項目（[lastOpenedItemId]）の行は、それぞれ違う色で強調する。最後に開いた項目を選んでいれば、
- * 選んでいる行の色にする。
+ * 選んでいる行の色にする。子のフォルダの行のうち、ルートフォルダから最後に開いた項目が入っているフォルダまでのフォルダ
+ * （[foldersContainingLastOpenedItem]）の行は、最後に開いた項目の行と同じ色で強調する。
  * 右端に縦のスクロールバー（[ListVerticalScrollbar]）を出す。
  * 読み込み中・壊れている・空を見せる。
  *
@@ -120,8 +121,11 @@ private const val STATUS_KEY = "status"
  * このリストへは落とせない。
  * [revealItemId] を渡したら、その項目の行が全部見える位置までスクロールし、リストに焦点を移す（[RevealItem]）。
  *
- * @param lastOpenedItemId 最後に開いた項目の ID（[to.sava.cloudmarksmultiplatform.app.AppState.lastOpenedItemId]）。
- * 開いているフォルダの項目に無ければ、どの行も強調しない。覚えていなければ null
+ * @param lastOpenedItemId 最後に開いた項目の ID（[to.sava.cloudmarksmultiplatform.app.AppState.lastOpenedItem] の
+ * [to.sava.cloudmarksmultiplatform.app.LastOpenedItem.itemId]）。開いているフォルダの項目に無ければ、どの項目の行も強調しない。
+ * 覚えていなければ null
+ * @param foldersContainingLastOpenedItem ルートフォルダから最後に開いた項目が入っているフォルダまでのフォルダ。ルートフォルダは含まない
+ * （[BrowseState.foldersContainingItem]）
  * @param listState スクロール位置。フォルダを替えたら、呼ぶ側が新しいものを渡す
  * @param actions データを変える操作の入口
  * @param browserActions 項目をブラウザで開く操作の入口
@@ -137,6 +141,7 @@ private const val STATUS_KEY = "status"
 internal fun FolderListPane(
     browse: BrowseState,
     lastOpenedItemId: String?,
+    foldersContainingLastOpenedItem: Set<String>,
     listState: LazyListState,
     actions: OperationActions,
     browserActions: BrowserActions,
@@ -198,6 +203,7 @@ internal fun FolderListPane(
                     folder = folder,
                     count = browse.itemCountWithDescendantsOf(folder.id),
                     directCount = browse.itemCountOf(folder.id),
+                    containsLastOpenedItem = folder.id in foldersContainingLastOpenedItem,
                     mark = markOf(DropRow.ListFolder(folder.id)),
                     actions = actions,
                     browserActions = browserActions,
@@ -283,6 +289,8 @@ private fun dropRowOf(key: Any): DropRow? {
  *
  * @param count 子孫のフォルダの項目まで足した、項目の数。溜めた削除の項目は数えない
  * @param directCount フォルダの直下の項目の数。溜めた削除の項目は数えない。フォルダのメニューの、ブラウザで開く行に使う
+ * @param containsLastOpenedItem ルートフォルダから最後に開いた項目が入っているフォルダまでのフォルダの行か。そうなら、ドラッグして移すものの
+ * 落とす先でなければ、最後に開いた項目の行と同じ色で強調する
  * @param mark ドラッグして移すものの落とす先のうち、この行を見せ方に使うもの。中へ移すなら行を強調し、並べ替えるならその端に線を引く。
  * 無ければ null
  */
@@ -291,12 +299,18 @@ private fun ChildFolderRow(
     folder: FolderNode,
     count: Int,
     directCount: Int,
+    containsLastOpenedItem: Boolean,
     mark: MoveDrop?,
     actions: OperationActions,
     browserActions: BrowserActions,
     onOpen: () -> Unit,
 ) {
     val dropTarget = mark != null && mark.line == null
+    val background = when {
+        dropTarget -> MaterialTheme.colorScheme.primaryContainer
+        containsLastOpenedItem -> MaterialTheme.colorScheme.tertiaryContainer
+        else -> Color.Transparent
+    }
     val menu = rememberContextMenuState()
     val touchScreen = LocalTouchScreen.current
     Column(Modifier.dropLine(mark?.line)) {
@@ -304,7 +318,7 @@ private fun ChildFolderRow(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(if (dropTarget) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                    .background(background)
                     .folderMenuPress(menu, browserActions.onMenuOpen)
                     .moveDragSource(
                         state = actions.dragState,

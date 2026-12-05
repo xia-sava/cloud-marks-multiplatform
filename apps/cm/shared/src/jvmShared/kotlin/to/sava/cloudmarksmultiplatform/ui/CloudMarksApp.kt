@@ -191,11 +191,14 @@ private fun updateActionsOf(updater: AppUpdater?, canApply: Boolean, onReadyToEx
 /**
  * メインの画面の部品に渡す、いまの状態と操作の入口。
  *
+ * @property foldersContainingLastOpenedItem ルートフォルダから最後に開いた項目が入っているフォルダまでのフォルダ。ルートフォルダは含まない
+ * （[BrowseState.foldersContainingItem]）。ツリーの行とリストの子のフォルダの行の強調に使う
  * @property shareActions 項目をほかのアプリで開く操作と共有する操作の入口。できないプラットフォームでは null
  * @property searchShortcut 検索を開くキーの操作（[CloudMarksApp] の同じ名前の引数）。無ければ null
  */
 private data class MainScreenContent(
     val state: AppState,
+    val foldersContainingLastOpenedItem: Set<String>,
     val panes: MainPaneState,
     val operations: OperationActions,
     val browserActions: BrowserActions,
@@ -236,6 +239,7 @@ private fun rememberMainScreenParts(controller: CloudMarksController): MainScree
             treePane = movableContentOf { content: MainScreenContent, modifier: Modifier ->
                 FolderTreePane(
                     browse = content.state.browse,
+                    foldersContainingLastOpenedItem = content.foldersContainingLastOpenedItem,
                     listState = content.panes.treeListState,
                     actions = content.operations,
                     browserActions = content.browserActions,
@@ -250,7 +254,7 @@ private fun rememberMainScreenParts(controller: CloudMarksController): MainScree
                 if (content.state.browse.search != null) {
                     SearchResultsPane(
                         browse = content.state.browse,
-                        lastOpenedItemId = content.state.lastOpenedItemId,
+                        lastOpenedItemId = content.state.lastOpenedItem?.itemId,
                         listState = content.panes.searchResultListState,
                         actions = content.operations,
                         browserActions = content.browserActions,
@@ -264,7 +268,8 @@ private fun rememberMainScreenParts(controller: CloudMarksController): MainScree
                 } else {
                     FolderListPane(
                         browse = content.state.browse,
-                        lastOpenedItemId = content.state.lastOpenedItemId,
+                        lastOpenedItemId = content.state.lastOpenedItem?.itemId,
+                        foldersContainingLastOpenedItem = content.foldersContainingLastOpenedItem,
                         listState = content.panes.itemListState,
                         actions = content.operations,
                         browserActions = content.browserActions,
@@ -340,7 +345,23 @@ private fun CloudMarksScreen(
     val canApplyUpdate = !state.write.writing
     val updateActions = remember(updater, canApplyUpdate, onReadyToExit) { updateActionsOf(updater, canApplyUpdate, onReadyToExit) }
     val parts = rememberMainScreenParts(controller)
-    val content = MainScreenContent(state, panes, operations, browserActions, shareActions, searchShortcut)
+    // ツリーとリストが、状態が替わるたびに描き直されないよう、決めるのに使うものが替わったときだけ求め直す
+    val browse = state.browse
+    val foldersContainingLastOpenedItem =
+        remember(state.lastOpenedItem, browse.tree, browse.folderReads, browse.pendingDeletes) {
+            state.lastOpenedItem
+                ?.let { opened -> browse.foldersContainingItem(opened.itemId, opened.folderId) }
+                .orEmpty()
+        }
+    val content = MainScreenContent(
+        state,
+        foldersContainingLastOpenedItem,
+        panes,
+        operations,
+        browserActions,
+        shareActions,
+        searchShortcut,
+    )
     UndoDeleteNotice(
         undoable = state.write.undoableDelete,
         visible = state.screen == Screen.MAIN,
