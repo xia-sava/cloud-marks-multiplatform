@@ -207,7 +207,9 @@ async function main(): Promise<void> {
 
   renderFolders()
   render()
+  // 開いたときは名前の欄の文字列をすべて選んでおき、打てばそのまま置き換わるようにする。
   focusEntry()
+  if (!nameInput.disabled) nameInput.select()
   void loadFolders()
 }
 
