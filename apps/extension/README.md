@@ -18,7 +18,7 @@ npm run lint:firefox  # 配布版と開発版の Firefox の拡張の web-ext li
 
 AMO の署名に出すのは、`npm run build` が作る `dist/firefox` の中身。署名に添えるソースは、リポジトリの `apps/extension` と、
 テストと更新情報が読む `contracts/native-messaging` と、リポジトリ直下の `LICENSE` と `THIRD-PARTY-NOTICES.md` をまとめたもの
-（`.github/workflows/extension-release.yml`）。
+（`.github/workflows/release.yml` の `sign-firefox`）。
 ビルドが `apps/extension` の外から読むのは、リポジトリ直下の `LICENSE` と `THIRD-PARTY-NOTICES.md` だけ。どちらも 4 つの拡張の直下に
 写す（`scripts/build-extension.ts`）。無ければビルドが失敗する。
 
@@ -119,7 +119,8 @@ root, which the build copies into each extension. The build bundles the TypeScri
   どちらかのテストが失敗する
 - 古いホストとの組み合わせに気を付ける。Firefox の拡張はアプリと別に更新されるので、新しい拡張が古いホストに送ることがある。
   種類を足すだけなら `protocol` は上げず、古いホストはその種類を `invalidRequest` で断る。断られたときの扱いは種類ごとに決める
-  （`openApp` はアプリの更新を促す。`src/open-app.ts`）。リリースは拡張を先に出す（`docs/distribution.md` の「拡張の更新」「リリースの手順」）
+  （`openApp` はアプリの更新を促す。`src/open-app.ts`）。拡張とアプリは同じタグで出すが、Firefox の拡張は Firefox が自分で更新するので、
+  アプリより先に新しくなることがある（`docs/distribution.md` の「拡張の更新」「リリースの手順」）
 
 #### manifest や権限を変える
 

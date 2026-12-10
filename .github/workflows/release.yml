@@ -1,8 +1,13 @@
 name: release
 
-# アプリ（apps/cm）のリリース。タグ vMAJOR.MINOR.PATCH の push で、インストーラと APK を組み、更新情報を書いて署名し、
-# バージョンごとのリリースと、固定のタグ latest のリリースへ公開する。拡張のタグ（extension-v*）では動かない。
-# 手動実行はインストーラと APK を組んで成果物に残すだけで、公開しない。
+# アプリ（apps/cm）と拡張（apps/extension）のリリース。タグ vMAJOR.MINOR.PATCH の push で、インストーラと APK を組み、
+# 更新情報を書いて署名し、バージョンごとのリリースと、固定のタグ latest のリリースへ公開する。
+# 拡張のバージョン（apps/extension/package.json の version）が、extension-latest のリリースの .xpi と違い、タグのバージョンと
+# 同じなら、拡張を署名するリリースになる。配布版の Firefox の拡張を AMO で自分で配る拡張（unlisted）として署名してインストーラに入れ、
+# バージョンごとのリリースと、固定のタグ extension-latest のリリースへも公開する。配布版の Firefox の拡張は、
+# extension-latest のリリースの更新情報（updates.json）で新しいバージョンを確かめる。
+# 拡張を署名しないリリースでは、extension-latest のリリースの .xpi をインストーラに入れる。
+# 手動実行はインストーラと APK を組んで成果物に残すだけで、署名も公開もしない。
 on:
   push:
     tags: ["v*"]
@@ -25,7 +30,7 @@ env:
   INNO_SETUP_VERSION: "6.7.1"
 
 jobs:
-  # バージョン、更新情報の署名を確かめる公開鍵、リリースノートを決め、インストーラに入れる Firefox の拡張を取る。
+  # バージョン、更新情報の署名を確かめる公開鍵、リリースノートを決め、インストーラに入れる Firefox の拡張を決める。
   version:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -35,7 +40,9 @@ jobs:
       code: ${{ steps.compute.outputs.code }}
       name: ${{ steps.compute.outputs.name }}
       update-info-public-key: ${{ steps.public-key.outputs.key }}
-      firefox-extension: ${{ steps.firefox-extension.outputs.available }}
+      # インストーラに入れる Firefox の拡張。latest は extension-latest のリリースの .xpi、signed は sign-firefox が署名した .xpi、
+      # none は入れない（手動実行で extension-latest の .xpi を取れなかったとき）。
+      firefox-extension: ${{ steps.firefox-extension.outputs.source }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -45,8 +52,10 @@ jobs:
           fetch-depth: 0
 
       # 公開するのは、公開のリポジトリで、アプリが更新を問い合わせるリポジトリ（UpdateChecker.kt の RELEASE_REPOSITORY）と
-      # 同じときだけにする。非公開のリポジトリの配布物は、アプリからも公開のあとの確かめからも取れない。
+      # 同じときだけにする。非公開のリポジトリの配布物は、アプリや Firefox からも公開のあとの確かめからも取れない。
       # 問い合わせ先と違うリポジトリに公開しても、配ったアプリには届かない。
+      # 配布版の Firefox の拡張が更新を問い合わせるリポジトリと同じかは、拡張を署名するリリースで sign-firefox が拡張を作ってから
+      # manifest の update_url で確かめる。
       - name: Check release repository
         if: github.event_name == 'push'
         env:
@@ -128,17 +137,22 @@ jobs:
           fi
           echo "versionCode: $published_code → $VERSION_CODE"
 
-      # インストーラに入れる署名済みの Firefox の拡張。拡張のリリース（extension-release.yml）が extension-latest に置いたもの。
-      # 拡張の新しいバージョンも一緒に出すときは、拡張のリリースが終わってからタグを打つ（拡張が新しいホストを必要とする変更は、
-      # 先にこのタグを打ち、拡張のバージョンはそのあとで上げる。docs/distribution.md の「リリースの手順」）。
-      # テストと配布物のビルドより前に、ここで確かめる。取れないとき、.xpi のバージョンがこのコミットの拡張のバージョン
-      # （apps/extension/package.json の version）と違うときは、タグを打った回は止める。手動実行の回は警告にとどめる
-      # （拡張をまだ一度もリリースしていなくても組めるよう、取れなければ Firefox の拡張なしで組む）。
-      - name: Download Firefox extension
+      # インストーラに入れる署名済みの Firefox の拡張を決める。拡張のバージョン（apps/extension/package.json の version）を、
+      # extension-latest のリリースの .xpi のバージョンと、タグのバージョンと比べる。
+      # - extension-latest の .xpi と同じなら、拡張を署名しないリリース。その .xpi を入れる（latest）
+      # - extension-latest の .xpi と違い、タグと同じなら、拡張を署名するリリース。sign-firefox で署名し、署名した .xpi を入れる（signed）
+      # - どちらとも違えば止める
+      # extension-latest の .xpi と同じかを先に見る。extension-latest まで公開したあとで全体を走らせ直したときに、
+      # 署名し直そうとしないため（AMO は同じバージョンに 2 度署名しない）。
+      # テストと配布物のビルドより前に、ここで確かめる。タグを打った回は、extension-latest の .xpi を取れなければ止める。
+      # 手動実行の回は署名しない。取れないとき、バージョンが違うときも警告にとどめる
+      # （取れなければ Firefox の拡張なしで組み、違えば extension-latest の .xpi を入れる）。
+      - name: Choose Firefox extension
         id: firefox-extension
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
+          VERSION_NAME: ${{ steps.compute.outputs.name }}
         run: |
           set -euo pipefail
           mkdir -p firefox-extension
@@ -149,32 +163,44 @@ jobs:
               exit 1
             fi
             echo "::warning::${message}。Firefox の拡張を入れずにインストーラを組む"
-            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "source=none" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          xpi_version=$(unzip -p firefox-extension/cloudmarks-firefox.xpi manifest.json | jq -er '.version')
+          latest_version=$(unzip -p firefox-extension/cloudmarks-firefox.xpi manifest.json | jq -er '.version')
           package_version=$(jq -er '.version' apps/extension/package.json)
-          if [ "$xpi_version" != "$package_version" ]; then
-            message="extension-latest の Firefox の拡張のバージョン（$xpi_version）が、apps/extension/package.json の version（$package_version）と違う"
-            if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-              echo "$message" >&2
-              exit 1
-            fi
-            echo "::warning::${message}"
+          echo "extension-latest の Firefox の拡張: $latest_version、apps/extension/package.json の version: $package_version"
+          if [ "$latest_version" = "$package_version" ]; then
+            echo "source=latest" >> "$GITHUB_OUTPUT"
+            echo "拡張のバージョンが extension-latest と同じなので、拡張を署名しないリリースとして、extension-latest の .xpi を入れる"
+            exit 0
           fi
-          echo "available=true" >> "$GITHUB_OUTPUT"
-          echo "Firefox の拡張: $xpi_version"
+          message="apps/extension/package.json の version（$package_version）が、extension-latest の Firefox の拡張のバージョン（$latest_version）と違う"
+          if [ "$GITHUB_EVENT_NAME" != "push" ]; then
+            echo "::warning::${message}。手動実行では署名せず、extension-latest の .xpi を入れる"
+            echo "source=latest" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$package_version" != "$VERSION_NAME" ]; then
+            echo "${message}。拡張を変えたら、version をタグのバージョン（$VERSION_NAME）にそろえる" >&2
+            exit 1
+          fi
+          # 署名した .xpi は sign-firefox から受け取るので、extension-latest の .xpi は渡さない。
+          echo "source=signed" >> "$GITHUB_OUTPUT"
+          echo "拡張のバージョン（${package_version}）が extension-latest と違い、タグと同じなので、拡張を署名するリリースとして、署名した .xpi を入れる"
 
+      # タグを打った回の成果物は、後のジョブが失敗したときに失敗したジョブだけを走らせ直せるよう、どれも 7 日置く。
+      # 手動実行の回のこの成果物は、desktop へ渡すまでの置き場。
       - uses: actions/upload-artifact@v7
-        if: steps.firefox-extension.outputs.available == 'true'
+        if: steps.firefox-extension.outputs.source == 'latest'
         with:
           name: firefox-extension
           path: firefox-extension/cloudmarks-firefox.xpi
           if-no-files-found: error
-          retention-days: 1
+          retention-days: ${{ github.event_name == 'push' && 7 || 1 }}
 
       # リリースノート。前の v* のタグから、apps/cm と apps/extension に触れたコミットの件名を並べる。
-      # 前のタグが無ければ最初のリリースとする。latest のリリースの説明も、ここで書く。
+      # 前のタグが無ければ最初のリリースとする。latest と extension-latest のリリースの説明も、ここで書く。
+      # extension-latest のリリースの説明は、拡張を署名するリリースでだけ使う（拡張のバージョンがタグのバージョンと同じ）。
       - name: Write release notes
         if: github.event_name == 'push'
         env:
@@ -189,6 +215,8 @@ jobs:
           fi
           printf '最新のバージョン（%s）です。アプリは、このリリースに置いた更新情報で新しいバージョンを確かめます。インストールしたあとの更新は、アプリの設定の画面の「アプリの更新」から行えます。\n' \
             "$VERSION_NAME" > artifacts/latest-release-notes.md
+          printf 'Firefox の拡張の最新のバージョン（%s）です。Firefox は、このリリースに置いた更新情報で新しいバージョンを確かめます。\n' \
+            "$VERSION_NAME" > artifacts/extension-latest-release-notes.md
           cat artifacts/release-notes.md
 
       - uses: actions/upload-artifact@v7
@@ -198,8 +226,9 @@ jobs:
           path: |
             artifacts/release-notes.md
             artifacts/latest-release-notes.md
+            artifacts/extension-latest-release-notes.md
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
 
   # 配布物を作る前にテストを通す。ここが落ちればリリースまで進まない。
   check:
@@ -261,9 +290,212 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
-  # 手動実行でも組む。公開はしないが、実機で試すためのインストーラを成果物として残す。
-  desktop:
+  # 拡張を署名するリリースでだけ走る（version の firefox-extension が signed）。拡張をテストして作り、配布版の Firefox の拡張を
+  # AMO で署名して、更新情報を書く。公開の権限は持たず、成果物として desktop と release へ渡す。AMO の API の鍵を持つのは
+  # このジョブの署名のステップだけで、リリースを書き換える権限とは同じジョブに置かない。
+  # check を待ってから署名に出す。AMO は同じバージョンに 2 度署名しないので、テストが落ちるコミットでバージョンを使い切らない。
+  sign-firefox:
     needs: [version, check]
+    if: needs.version.outputs.firefox-extension == 'signed'
+    runs-on: ubuntu-latest
+    # 署名を待つ時間（Sign Firefox extension の APPROVAL_TIMEOUT）に、テストとビルドの分を足したもの。
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      update-url: ${{ steps.manifest.outputs.update-url }}
+      gecko-id: ${{ steps.manifest.outputs.gecko-id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Node.js のバージョンは check・desktop と extension.yml と揃える。
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: apps/extension/package-lock.json
+
+      - name: Install dependencies
+        working-directory: apps/extension
+        run: npm ci
+
+      - name: Typecheck
+        working-directory: apps/extension
+        run: npm run typecheck
+
+      - name: Test
+        working-directory: apps/extension
+        run: npm test
+
+      - name: Build
+        working-directory: apps/extension
+        run: npm run build
+
+      # 公開するリポジトリが、配布版の拡張が更新を問い合わせる先（manifest の update_url）と同じときだけ進む。
+      # 違うリポジトリに公開しても、配った拡張には届かない。manifest のバージョンがタグと同じことも確かめる。
+      - name: Check built manifest
+        id: manifest
+        env:
+          VERSION: ${{ needs.version.outputs.name }}
+        run: |
+          set -euo pipefail
+          manifest=apps/extension/dist/firefox/manifest.json
+          manifest_version=$(jq -er '.version' "$manifest")
+          if [ "$manifest_version" != "$VERSION" ]; then
+            echo "配布版の Firefox の拡張のバージョン（$manifest_version）が、タグのバージョン（$VERSION）と違う" >&2
+            exit 1
+          fi
+          update_url=$(jq -er '.browser_specific_settings.gecko.update_url' "$manifest")
+          expected_update_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/extension-latest/updates.json"
+          if [ "$update_url" != "$expected_update_url" ]; then
+            echo "配布版の拡張が更新を問い合わせる先（$update_url）が、このリポジトリの更新情報（$expected_update_url）と違う" >&2
+            exit 1
+          fi
+          gecko_id=$(jq -er '.browser_specific_settings.gecko.id' "$manifest")
+          echo "update-url=$update_url" >> "$GITHUB_OUTPUT"
+          echo "gecko-id=$gecko_id" >> "$GITHUB_OUTPUT"
+          echo "update_url: $update_url"
+          echo "gecko の ID: $gecko_id"
+
+      # AMO が署名の前に行う検査（addons-linter）を先に走らせ、警告も失敗にする。
+      # 自分で配る拡張は update_url を持つので、AMO が unlisted に対して行うのと同じく --self-hosted を付ける（package.json の lint:firefox）。
+      - name: Lint Firefox extension
+        working-directory: apps/extension
+        run: npm run lint:firefox
+
+      # esbuild でまとめたコードは、AMO にソースの提出を求められる。拡張を作り直すのに要るもの（apps/extension と、
+      # テストと更新情報が読む contracts/native-messaging と、ビルドが拡張の直下に写すリポジトリ直下の LICENSE と
+      # THIRD-PARTY-NOTICES.md）を、タグのコミットからまとめる。作り方は apps/extension/README.md。
+      - name: Archive source code
+        id: source
+        env:
+          VERSION: ${{ needs.version.outputs.name }}
+        run: |
+          set -euo pipefail
+          source_archive="$RUNNER_TEMP/cloudmarks-firefox-source-${VERSION}.zip"
+          git archive --format=zip --output "$source_archive" HEAD -- \
+            apps/extension contracts/native-messaging LICENSE THIRD-PARTY-NOTICES.md
+          unzip -l "$source_archive"
+          echo "path=$source_archive" >> "$GITHUB_OUTPUT"
+
+      # 自分で配る拡張（unlisted）として署名する。unlisted なら、新しいアドオンでもストアのページの情報（--amo-metadata）は要らない。
+      # 鍵は環境変数で渡す（web-ext は WEB_EXT_ の付いた環境変数を引数として読む）。引数に載せるとプロセスの一覧から読める。
+      # 承認を待つ時間を過ぎると失敗する（手での審査に回ったときなど）。AMO は同じバージョンに 2 度署名しないので、
+      # そのときは承認のあとに AMO の管理画面から .xpi を落とす。
+      # 鍵を渡すコードは、package-lock.json で固定した apps/extension の web-ext に限る（--no-install で、無ければ入れずに止まる）。
+      - name: Sign Firefox extension
+        working-directory: apps/extension
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          SOURCE_ARCHIVE: ${{ steps.source.outputs.path }}
+          # 承認を待つ時間（ミリ秒）。web-ext の既定の 15 分の倍。
+          APPROVAL_TIMEOUT: "1800000"
+        run: |
+          set -euo pipefail
+          missing=()
+          [ -n "$WEB_EXT_API_KEY" ] || missing+=(AMO_JWT_ISSUER)
+          [ -n "$WEB_EXT_API_SECRET" ] || missing+=(AMO_JWT_SECRET)
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "secrets が設定されていない: ${missing[*]}" >&2
+            exit 1
+          fi
+          npx --no-install web-ext sign --channel unlisted --source-dir dist/firefox \
+            --artifacts-dir "$RUNNER_TEMP/signed" \
+            --upload-source-code "$SOURCE_ARCHIVE" \
+            --approval-timeout "$APPROVAL_TIMEOUT"
+
+      # AMO から落とした .xpi の名前は AMO が決める。1 つに決まることを確かめ、バージョンごとのリリースに置く名前にする。
+      - name: Collect signed extension
+        env:
+          VERSION: ${{ needs.version.outputs.name }}
+        run: |
+          set -euo pipefail
+          mapfile -t xpis < <(find "$RUNNER_TEMP/signed" -maxdepth 1 -name '*.xpi')
+          if [ "${#xpis[@]}" -ne 1 ]; then
+            echo "署名済みの .xpi が 1 つに決まらない（${#xpis[@]} 個）" >&2
+            exit 1
+          fi
+          mkdir -p artifacts
+          cp "${xpis[0]}" "artifacts/cloudmarks-firefox-${VERSION}.xpi"
+
+      # 落としてきた .xpi が、AMO の署名（META-INF/mozilla.rsa）を持ち、manifest のバージョン・gecko の ID・update_url が
+      # 署名に出したものと同じことを確かめる。
+      - name: Verify signed extension
+        env:
+          VERSION: ${{ needs.version.outputs.name }}
+          GECKO_ID: ${{ steps.manifest.outputs.gecko-id }}
+          UPDATE_URL: ${{ steps.manifest.outputs.update-url }}
+        run: |
+          set -euo pipefail
+          xpi="artifacts/cloudmarks-firefox-${VERSION}.xpi"
+          entries=$(unzip -Z1 "$xpi")
+          if ! grep -qxF 'META-INF/mozilla.rsa' <<<"$entries"; then
+            echo "署名済みの .xpi に AMO の署名（META-INF/mozilla.rsa）が無い" >&2
+            exit 1
+          fi
+          # 署名済みの .xpi の $1 の値 $2 が、署名に出したもの $3 と違えば止める。
+          expect_same() {
+            if [ "$2" != "$3" ]; then
+              echo "署名済みの .xpi の $1（$2）が、署名に出したもの（$3）と違う" >&2
+              exit 1
+            fi
+          }
+          signed_manifest=$(unzip -p "$xpi" manifest.json)
+          signed_version=$(jq -er '.version' <<<"$signed_manifest")
+          signed_id=$(jq -er '.browser_specific_settings.gecko.id' <<<"$signed_manifest")
+          signed_update_url=$(jq -er '.browser_specific_settings.gecko.update_url' <<<"$signed_manifest")
+          expect_same "manifest のバージョン" "$signed_version" "$VERSION"
+          expect_same "manifest の gecko の ID" "$signed_id" "$GECKO_ID"
+          expect_same "manifest の update_url" "$signed_update_url" "$UPDATE_URL"
+          echo "署名済みの .xpi: バージョン ${signed_version}、gecko の ID ${signed_id}"
+
+      # Firefox が update_url から読む更新情報（updates.json）。形は apps/extension/scripts/firefox-updates.ts に書いてある。
+      # update_link が、release がバージョンごとのリリースに公開する .xpi の URL と同じことを確かめる。
+      - name: Write update info
+        working-directory: apps/extension
+        env:
+          VERSION: ${{ needs.version.outputs.name }}
+          GECKO_ID: ${{ steps.manifest.outputs.gecko-id }}
+        run: |
+          set -euo pipefail
+          updates="$GITHUB_WORKSPACE/artifacts/updates.json"
+          npm run --silent updates-json -- "$GITHUB_WORKSPACE/artifacts/cloudmarks-firefox-${VERSION}.xpi" "$updates"
+          entries=$(jq --arg id "$GECKO_ID" --arg version "$VERSION" \
+            '[.addons[$id].updates[]? | select(.version == $version)] | length' "$updates")
+          if [ "$entries" != "1" ]; then
+            echo "更新情報に、gecko の ID が ${GECKO_ID} でバージョンが ${VERSION} の項目が 1 つでない（${entries} 個）" >&2
+            exit 1
+          fi
+          link=$(jq -er --arg id "$GECKO_ID" --arg version "$VERSION" \
+            '.addons[$id].updates[] | select(.version == $version) | .update_link' "$updates")
+          expected_link="https://github.com/${GITHUB_REPOSITORY}/releases/download/v${VERSION}/cloudmarks-firefox-${VERSION}.xpi"
+          if [ "$link" != "$expected_link" ]; then
+            echo "更新情報の update_link（$link）が、公開する .xpi の URL（$expected_link）と違う" >&2
+            exit 1
+          fi
+
+      # 署名済みの .xpi は、後のジョブが失敗したときに失敗したジョブだけを走らせ直すのと、手で公開するのに要る。AMO は同じバージョンに
+      # 2 度署名しないので、作り直せない。タグを打った回のほかの成果物と同じく 7 日置く。Actions のストレージの枠はアカウント全体で
+      # 共有するので、既定の 90 日は抱えない。
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firefox
+          path: |
+            artifacts/cloudmarks-firefox-${{ needs.version.outputs.name }}.xpi
+            artifacts/updates.json
+          if-no-files-found: error
+          retention-days: 7
+
+  # 手動実行でも組む。公開はしないが、実機で試すためのインストーラを成果物として残す。
+  # 拡張を署名するリリースでは、sign-firefox が署名した .xpi を入れるので、その終わりを待つ。
+  # 拡張を署名しないリリースと手動実行では、sign-firefox が飛ばされる。飛ばされたジョブを needs に持つジョブは、条件に状態の関数が無いと
+  # 自分も飛ばされるので、取り消されたときと、needs のどれかが失敗したときだけ止める。後のジョブも同じ。
+  desktop:
+    needs: [version, check, sign-firefox]
+    if: ${{ !cancelled() && !failure() }}
     runs-on: windows-latest
     timeout-minutes: 60
     permissions:
@@ -316,21 +548,28 @@ jobs:
         working-directory: apps/extension
         run: npm run build
 
-      # インストーラに入れる署名済みの Firefox の拡張。version が extension-latest から取って確かめたもの。
+      # インストーラに入れる署名済みの Firefox の拡張。version が extension-latest から取って確かめたものか、
+      # sign-firefox が署名したもの。
       - uses: actions/download-artifact@v8
-        if: needs.version.outputs.firefox-extension == 'true'
+        if: needs.version.outputs.firefox-extension == 'latest'
         with:
           name: firefox-extension
           path: firefox-extension
 
-      # Firefox の拡張は、version が取れたときだけ渡す。
+      - uses: actions/download-artifact@v8
+        if: needs.version.outputs.firefox-extension == 'signed'
+        with:
+          name: firefox
+          path: firefox-extension
+
+      # Firefox の拡張は、version が決めたものがあるときだけ渡す。
       - name: Build installer
         working-directory: apps/cm
         env:
           VERSION_CODE: ${{ needs.version.outputs.code }}
           VERSION_NAME: ${{ needs.version.outputs.name }}
           JETBRAINS_RUNTIME: ${{ steps.jetbrains-runtime.outputs.path }}
-          FIREFOX_EXTENSION_AVAILABLE: ${{ needs.version.outputs.firefox-extension }}
+          FIREFOX_EXTENSION: ${{ needs.version.outputs.firefox-extension }}
         run: |
           $arguments = @(
             ":desktopApp:packageInnoSetup",
@@ -339,8 +578,14 @@ jobs:
             "-Porg.gradle.java.installations.paths=$env:JETBRAINS_RUNTIME",
             "--console=plain"
           )
-          if ($env:FIREFOX_EXTENSION_AVAILABLE -eq "true") {
-            $xpi = Join-Path $env:GITHUB_WORKSPACE "firefox-extension/cloudmarks-firefox.xpi"
+          $xpiName = switch ($env:FIREFOX_EXTENSION) {
+            "latest" { "cloudmarks-firefox.xpi" }
+            "signed" { "cloudmarks-firefox-$env:VERSION_NAME.xpi" }
+            "none" { $null }
+            default { throw "インストーラに入れる Firefox の拡張が決まっていない（受け取った値: $env:FIREFOX_EXTENSION）" }
+          }
+          if ($xpiName) {
+            $xpi = Join-Path $env:GITHUB_WORKSPACE "firefox-extension/$xpiName"
             $arguments += "-Pcloudmarks.firefoxExtension=$xpi"
           }
           ./gradlew @arguments
@@ -352,14 +597,15 @@ jobs:
           New-Item -ItemType Directory -Force -Path artifacts | Out-Null
           Copy-Item $installer artifacts/cloudmarks-setup.exe
 
-      # タグを打った回は release へ渡すまでの置き場で、リリースへ載れば用済み。手動実行の回は成果物としてしか残らないため、
+      # タグを打った回は release へ渡すまでの置き場で、後のジョブが失敗したときに失敗したジョブだけを走らせ直せるよう、
+      # 署名した .xpi（sign-firefox の成果物）と同じく 7 日置く。手動実行の回は成果物としてしか残らないため、
       # 実機へ入れるまでの猶予を置く。Actions のストレージの枠はアカウント全体で共有するので、既定の 90 日は抱えない。
       - uses: actions/upload-artifact@v7
         with:
           name: desktop
           path: artifacts/cloudmarks-setup.exe
           if-no-files-found: error
-          retention-days: ${{ github.event_name == 'push' && 1 || 3 }}
+          retention-days: ${{ github.event_name == 'push' && 7 || 3 }}
 
       - uses: actions/upload-artifact@v7
         if: failure()
@@ -477,18 +723,20 @@ jobs:
           fi
           echo "署名の証明書の SHA-256: ${digests[0]}"
 
+      # 置いておく日数の決め方は desktop と同じ。
       - uses: actions/upload-artifact@v7
         with:
           name: android
           path: artifacts/cloudmarks.apk
           if-no-files-found: error
-          retention-days: ${{ github.event_name == 'push' && 1 || 3 }}
+          retention-days: ${{ github.event_name == 'push' && 7 || 3 }}
 
   # 配布物の SHA-256 から更新情報を書き、署名する。公開の権限は持たず、成果物として release へ渡す。
   # 署名鍵を持つのはこのジョブだけで、リリースを書き換える権限とは同じジョブに置かない。
   # 鍵を渡すのは署名のステップだけにし、checkout と成果物の受け渡しのほかに外部のアクションを走らせない。
+  # 拡張を署名しないリリースで飛ばされた sign-firefox は needs を辿った先にあるので、desktop と同じく状態の関数で条件を書く。
   update-info:
-    if: github.event_name == 'push'
+    if: ${{ !cancelled() && !failure() && github.event_name == 'push' }}
     needs: [version, desktop, android]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -559,12 +807,13 @@ jobs:
             artifacts/latest.json
             artifacts/latest.json.sig
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
 
   # 成果物を公開するだけのジョブ。contents: write を持つのはここだけで、checkout も npm も Gradle も走らせない。
+  # 条件を状態の関数で書くのは desktop と同じ理由。
   release:
-    if: github.event_name == 'push'
-    needs: [version, desktop, android, update-info]
+    if: ${{ !cancelled() && !failure() && github.event_name == 'push' }}
+    needs: [version, sign-firefox, desktop, android, update-info]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -591,8 +840,22 @@ jobs:
           name: release-notes
           path: artifacts
 
+      # 拡張を署名するリリースでは、署名した .xpi と Firefox の更新情報（updates.json）も公開する。
+      - uses: actions/download-artifact@v8
+        if: needs.version.outputs.firefox-extension == 'signed'
+        with:
+          name: firefox
+          path: artifacts
+
+      # extension-latest のリリースには、バージョンの付かない名前で置く。拡張を署名しないリリースでインストーラを組むときは、この名前で取る。
+      - name: Name latest extension
+        if: needs.version.outputs.firefox-extension == 'signed'
+        env:
+          VERSION_NAME: ${{ needs.version.outputs.name }}
+        run: cp "artifacts/cloudmarks-firefox-${VERSION_NAME}.xpi" artifacts/cloudmarks-firefox.xpi
+
       # バージョンごとのリリース。配布物の実物が残るので、後からどのバージョンで何を配ったかを辿れる。
-      # GitHub の「Latest」はこのリリースに付ける（拡張のリリースと latest のリリースには付けない）。
+      # GitHub の「Latest」はこのリリースに付ける（固定のリリースの latest と extension-latest には付けない）。
       # 配布物を書き込む外部のコードなので、動くタグではなくコミットで固定する。
       - name: Publish versioned release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
@@ -605,6 +868,45 @@ jobs:
           files: |
             artifacts/cloudmarks-setup.exe
             artifacts/cloudmarks.apk
+
+      # 拡張を署名するリリースでは、署名した .xpi もバージョンごとのリリースに置く。Firefox の更新情報の update_link はこれを指す。
+      - name: Add Firefox extension to versioned release
+        if: needs.version.outputs.firefox-extension == 'signed'
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ needs.version.outputs.name }}
+          body_path: artifacts/release-notes.md
+          make_latest: "true"
+          fail_on_unmatched_files: true
+          files: artifacts/cloudmarks-firefox-${{ needs.version.outputs.name }}.xpi
+
+      # 配った Firefox の拡張は、タグ extension-latest のリリースから更新情報を取る。拡張を署名するリリースでだけ、中身を替える。
+      # タグ extension-latest は最初に作ったときのコミットを指したまま動かさない。
+      # .xpi を先に、更新情報を最後に替える。更新情報が、まだ置いていない .xpi を指す間を作らない。
+      - name: Update extension latest release with extension
+        if: needs.version.outputs.firefox-extension == 'signed'
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          tag_name: extension-latest
+          name: Latest Firefox extension
+          body_path: artifacts/extension-latest-release-notes.md
+          prerelease: true
+          make_latest: "false"
+          fail_on_unmatched_files: true
+          files: artifacts/cloudmarks-firefox.xpi
+
+      - name: Update extension latest release with update info
+        if: needs.version.outputs.firefox-extension == 'signed'
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          tag_name: extension-latest
+          name: Latest Firefox extension
+          body_path: artifacts/extension-latest-release-notes.md
+          prerelease: true
+          make_latest: "false"
+          fail_on_unmatched_files: true
+          files: artifacts/updates.json
 
       # 配ったアプリは、タグ latest のリリースから更新情報と配布物を取る。リリースのたびに中身だけを替える。
       # タグ latest は最初に作ったときのコミットを指したまま動かさない（初回は、リリースを作るときに既定のブランチの先頭に作る）。
@@ -671,8 +973,11 @@ jobs:
 
   # 公開した更新情報を、アプリの読み手（UpdateChecker）で、アプリと同じ URL から読めることを確かめる。
   # release の openssl の確かめは署名だけを見て、更新情報の形（整数の versionCode、小文字の sha256 など）を見ない。
+  # 拡張を署名するリリースでは、公開した Firefox の更新情報と .xpi も、Firefox と同じ URL から取り直して確かめる。
+  # 条件を状態の関数で書くのは desktop と同じ理由。手動実行の回は release が飛ばされるので、ここも走らせない。
   verify-published:
-    needs: [release]
+    needs: [version, sign-firefox, release]
+    if: ${{ !cancelled() && !failure() && github.event_name == 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -714,6 +1019,52 @@ jobs:
             exit 1
           fi
           echo "$suite"
+
+      - uses: actions/download-artifact@v8
+        if: needs.version.outputs.firefox-extension == 'signed'
+        with:
+          name: firefox
+          path: artifacts
+
+      # 公開した Firefox の更新情報を、Firefox と同じ URL（manifest の update_url）から取り直す。sign-firefox が書いたものと
+      # 同じバイト列で、このバージョンの項目の update_link の .xpi の SHA-256 が update_hash と合うことを確かめる。
+      # 拡張を署名しないリリースでインストーラに入れる extension-latest の .xpi が、それと同じものであることも確かめる。
+      - name: Verify published Firefox extension
+        if: needs.version.outputs.firefox-extension == 'signed'
+        env:
+          VERSION: ${{ needs.version.outputs.name }}
+          UPDATE_URL: ${{ needs.sign-firefox.outputs.update-url }}
+          GECKO_ID: ${{ needs.sign-firefox.outputs.gecko-id }}
+        run: |
+          set -euo pipefail
+          published="$RUNNER_TEMP/published"
+          mkdir -p "$published"
+          curl -fsSL --retry 3 -o "$published/updates.json" "$UPDATE_URL"
+          cmp artifacts/updates.json "$published/updates.json"
+          entries=$(jq --arg id "$GECKO_ID" --arg version "$VERSION" \
+            '[.addons[$id].updates[]? | select(.version == $version)] | length' "$published/updates.json")
+          if [ "$entries" != "1" ]; then
+            echo "公開した更新情報に、gecko の ID が ${GECKO_ID} でバージョンが ${VERSION} の項目が 1 つでない（${entries} 個）" >&2
+            exit 1
+          fi
+          update=$(jq -ec --arg id "$GECKO_ID" --arg version "$VERSION" \
+            '.addons[$id].updates[] | select(.version == $version)' "$published/updates.json")
+          link=$(jq -er '.update_link' <<<"$update")
+          expected_hash=$(jq -er '.update_hash' <<<"$update")
+          curl -fsSL --retry 3 -o "$published/versioned.xpi" "$link"
+          actual_hash="sha256:$(sha256sum "$published/versioned.xpi" | cut -d' ' -f1)"
+          if [ "$actual_hash" != "$expected_hash" ]; then
+            echo "公開した .xpi（${link}）の SHA-256（${actual_hash}）が、更新情報の update_hash（${expected_hash}）と合わない" >&2
+            exit 1
+          fi
+          echo "${link}: ${actual_hash}"
+          latest_xpi="${UPDATE_URL%/*}/cloudmarks-firefox.xpi"
+          curl -fsSL --retry 3 -o "$published/cloudmarks-firefox.xpi" "$latest_xpi"
+          if ! cmp -s "$published/versioned.xpi" "$published/cloudmarks-firefox.xpi"; then
+            echo "extension-latest の .xpi（${latest_xpi}）が、更新情報の指す .xpi（${link}）と違う" >&2
+            exit 1
+          fi
+          echo "${latest_xpi}: ${actual_hash}"
 
       - uses: actions/upload-artifact@v7
         if: failure()

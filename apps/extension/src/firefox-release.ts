@@ -1,6 +1,6 @@
 /**
  * 配布版の Firefox の拡張を配る GitHub のリポジトリ。配布版の manifest の update_url と、更新情報（updates.json）の
- * update_link はこのリポジトリのリリースを指す。リリースのワークフロー（`.github/workflows/extension-release.yml`）は、
+ * update_link はこのリポジトリのリリースを指す。リリースのワークフロー（`.github/workflows/release.yml`）は、
  * このリポジトリで動いたときだけ公開する。
  */
 export const RELEASE_REPOSITORY = "xia-sava/cloud-marks-multiplatform"
@@ -11,9 +11,12 @@ export const LATEST_RELEASE_TAG = "extension-latest"
 /** 更新情報のファイルの名前。 */
 export const UPDATES_FILE = "updates.json"
 
-/** バージョン `version` のリリースのタグ。 */
+/**
+ * 拡張のバージョン `version` の .xpi を置く、バージョンごとのリリースのタグ。拡張を署名するリリースでは、拡張のバージョンが
+ * そのリリースのバージョンと同じなので、アプリと同じリリースのタグになる。
+ */
 export function versionedReleaseTag(version: string): string {
-  return `extension-v${version}`
+  return `v${version}`
 }
 
 /** バージョン `version` のリリースに置く、署名済みの .xpi のファイルの名前。 */

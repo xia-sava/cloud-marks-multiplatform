@@ -1,6 +1,6 @@
 ---
 name: release
-description: Cloud Marks のバージョンを上げて配る。拡張のタグ（extension-vX.Y.Z）とアプリのタグ（vX.Y.Z）を打って GitHub Actions に配布物を作らせる手順、打つ前と走ったあとに確かめること、失敗したときの参照先。「バージョンを上げて」「リリースして」「配布して」と言われたときに使う。
+description: Cloud Marks のバージョンを上げて配る。タグ（vX.Y.Z）を 1 本打って GitHub Actions にアプリと拡張の配布物を作らせる手順、打つ前と走ったあとに確かめること、失敗したときの参照先。「バージョンを上げて」「リリースして」「配布して」と言われたときに使う。
 ---
 
 # リリースする
@@ -10,8 +10,9 @@ description: Cloud Marks のバージョンを上げて配る。拡張のタグ�
 
 | タグ | ワークフロー | 公開するもの |
 |---|---|---|
-| `extension-vX.Y.Z` | `.github/workflows/extension-release.yml` | Firefox の拡張（AMO で署名した `.xpi` と `updates.json`） |
-| `vX.Y.Z` | `.github/workflows/release.yml` | インストーラ、APK、更新情報 |
+| `vX.Y.Z` | `.github/workflows/release.yml` | インストーラ、APK、更新情報。拡張を署名するリリースでは、Firefox の拡張（AMO で署名した `.xpi` と `updates.json`）も |
+
+バージョンはアプリと拡張を合わせた全体のバージョン。拡張だけを直したときも、新しいバージョンのタグを打って出す。
 
 **main とタグの push、ワークフローの走らせ直しや手動実行、リリースやタグの削除は、他人から見える操作。依頼済みでも、実行する直前に、
 何をするかを書き出して利用者の確認を取る。**
@@ -20,7 +21,8 @@ description: Cloud Marks のバージョンを上げて配る。拡張のタグ�
 
 - **`versionName`**：タグ名から先頭の `v` を除いたもの。人が決める。`MAJOR.MINOR.PATCH` の形に限る（接尾辞の付いたタグは通らない）
 - **`versionCode`**：`apps/cm` と `apps/extension` に触れたコミットの数。ワークフローが数える。人は決めない
-- **拡張のバージョン**：`apps/extension/package.json` の `version`。人が決め、`extension-vX.Y.Z` の `X.Y.Z` と同じにする
+- **拡張のバージョン**：`apps/extension/package.json` の `version`。人が決める。拡張を変えたら、タグの `X.Y.Z` と同じにする。
+  変えていなければ前のままにする（下の「打つ前に確かめる」の 6）
 
 ## 打つ前に確かめる
 
@@ -63,30 +65,22 @@ description: Cloud Marks のバージョンを上げて配る。拡張のタグ�
      jq '[.desktop.versionCode, .android.versionCode] | max'
    ```
 
-6. **拡張を変えたかどうか。** 変えていれば、`package.json` の `version` を上げたコミットが要り、拡張のリリースを先に行う。
-   拡張が新しいホストを必要とする変更（古いホストが知らない種類のメッセージを拡張が送るなど）でも同じ順番にする（`docs/distribution.md` の「リリースの手順」）。
+6. **拡張を変えたかどうか。** `package.json` の `version` を最後に変えたコミットから、HEAD までの `apps/extension` の変更を見る。
 
    ```sh
-   git log --oneline "$(git describe --tags --abbrev=0 --match 'extension-v*')..HEAD" -- apps/extension
+   git log --oneline "$(git log -1 --format=%H -G'"version"' -- apps/extension/package.json)..HEAD" -- apps/extension
    ```
 
-   拡張のリリースがまだ一度も無ければ、`git describe` は失敗する。そのときは最初の拡張のリリースから始める。
+   - 何か出れば、拡張を変えている。`package.json` の `version` を、これから打つタグのバージョン（`X.Y.Z`）にするコミットを作り、
+     push して 1 からやり直す。拡張を署名するリリースになり、`release.yml` は拡張を AMO で署名し、署名した `.xpi` をインストーラに入れて公開する
+   - 何も出なければ、`version` は前のままにする。拡張を署名しないリリースになり、`release.yml` は `extension-latest` の `.xpi` を
+     インストーラに入れる
+   - `release.yml` は、`version` が `extension-latest` の `.xpi` のバージョンとも、タグのバージョンとも違えば止まる
+   - 拡張が新しいホストを必要とする変更（古いホストが知らない種類のメッセージを拡張が送るなど）も、同じタグで出す（`docs/distribution.md` の「リリースの手順」）
 
 7. **依存を足したり、バージョンを上げたりしたら、`THIRD-PARTY-NOTICES.md` も直したこと**（`docs/distribution.md` の「第三者のライブラリの表記」）。
 
 ## 打つ
-
-拡張を変えたときは、先に拡張のタグを打ち、`extension-release.yml` が終わってからアプリのタグを打つ。`release.yml` は、
-`extension-latest` の `.xpi` のバージョンが、タグのコミットの `package.json` の `version` と違えば止まる。
-
-```sh
-git tag extension-vX.Y.Z
-git push origin extension-vX.Y.Z
-gh run list --workflow extension-release.yml --limit 1
-gh run watch <run の ID> --exit-status
-```
-
-AMO の署名の承認を待つので、30 分ほどかかることがある。成功を確かめてから、同じコミットにアプリのタグを打つ。
 
 ```sh
 git tag vX.Y.Z
@@ -95,7 +89,7 @@ gh run list --workflow release.yml --limit 1
 gh run watch <run の ID> --exit-status
 ```
 
-拡張を変えていなければ、アプリのタグだけを打つ。どちらのワークフローも、前のリリースが終わってから次のタグを打つ。
+拡張を署名するリリースでは、AMO の署名の承認を待つので、30 分ほど長くかかることがある。前のリリースが終わってから次のタグを打つ。
 
 ## 走ったあとに確かめる
 
@@ -113,15 +107,18 @@ gh run watch <run の ID> --exit-status
    gh release view extension-latest --json assets --jq '.assets[] | [.name, .updatedAt] | @tsv'
    ```
 
-   - `vX.Y.Z` に `cloudmarks-setup.exe` と `cloudmarks.apk`
+   - `vX.Y.Z` に `cloudmarks-setup.exe` と `cloudmarks.apk`。拡張を署名するリリースでは `cloudmarks-firefox-X.Y.Z.xpi` も
    - `latest` の `cloudmarks-setup.exe`・`cloudmarks.apk`・`latest.json`・`latest.json.sig` が、今回の時刻に替わっている
-   - 拡張も出したなら、`extension-vX.Y.Z` に `cloudmarks-firefox-X.Y.Z.xpi`、`extension-latest` の `cloudmarks-firefox.xpi` と
-     `updates.json` が今回の時刻に替わっている
+   - 拡張を署名するリリースでは、`extension-latest` の `cloudmarks-firefox.xpi` と `updates.json` が今回の時刻に替わっている。
+     署名しないリリースでは、前のままになっている
 
-3. 配布中の更新情報のバージョンが、今回のものであること。
+3. 配布中の更新情報のバージョンが、今回のものであること。拡張を署名するリリースでは、`extension-latest` の `updates.json` の
+   バージョンも今回のもの（`X.Y.Z`）であること。
 
    ```sh
    curl -fsSL https://github.com/xia-sava/cloud-marks-multiplatform/releases/download/latest/latest.json
+   curl -fsSL https://github.com/xia-sava/cloud-marks-multiplatform/releases/download/extension-latest/updates.json |
+     jq -r '.addons["cloud-marks-multiplatform@sava.to"].updates[].version'
    ```
 
 4. 実機で更新が届くこと。前のバージョンを入れた端末で、設定の画面の「アプリの更新」の「更新を確認」を押し、
@@ -130,7 +127,12 @@ gh run watch <run の ID> --exit-status
 ## 失敗したとき
 
 `docs/distribution.md` の「失敗したときのやり直し」に従う。ジョブのどこで止まったかで、走らせ直せるか、新しいバージョンを出すかが変わる。
-AMO の承認が時間切れになったときは、同じ節の手順で手で公開する。走らせ直し、タグの削除、手での公開も、実行する前に利用者の確認を取る。
+
+- 拡張を署名するリリースで、署名が済んだあとに止まったら、全体ではなく失敗したジョブだけを走らせ直す。全体を走らせ直すと、
+  `extension-latest` がまだ前のバージョンなら署名し直そうとして、AMO に断られる。失敗したジョブだけを走らせ直せるのは、
+  ジョブのあいだで渡す成果物が残る 7 日のうち。過ぎたら、同じ節の手順に従い、拡張を手で公開してから全体を走らせ直す
+- AMO の承認が時間切れになったときは、同じ節の「Firefox の拡張を手で公開する」の手順で拡張を公開してから、全体を走らせ直す
+- 走らせ直し、タグの削除、手での公開も、実行する前に利用者の確認を取る
 
 ## 配布せずに試す
 
@@ -144,7 +146,7 @@ gh run download <run の ID> --name desktop --name android
 
 - `versionName` は `dev-<コミットの短い ID>`。`versionCode` はタグを打った回と同じ数え方なので、手動で実行した回の配布物を入れた端末には、
   同じコミットから出したリリースは届かない
-- `extension-release.yml` は手動実行を持たない
+- 手動で実行した回は Firefox の拡張を署名しない。`extension-latest` の `.xpi` をインストーラに入れる（取れなければ入れずに組む）
 
 ## 気をつけること
 
@@ -153,5 +155,6 @@ gh run download <run の ID> --name desktop --name android
 - **配ったバージョンを下げる手段は無い。** 問題が出たら、戻すのではなく、直したバージョンを出す
 - **固定のリリース（`latest`・`extension-latest`）のタグと置き場所は動かさない。** 配ったアプリと拡張は、その URL から更新を取る。
   リポジトリの immutable releases も有効にしない
-- **AMO は同じバージョンに 2 度署名しない。** 拡張のタグを打つ前に、`package.json` の `version` が新しいことを確かめる
+- **AMO は同じバージョンに 2 度署名しない。** 拡張を変えたら、`package.json` の `version` をタグのバージョンにそろえる。
+  署名が済んだあとで止まったら、`extension-latest` に今回の拡張を公開し終えるまでは、全体を走らせ直さない
 - **非公開のリポジトリでは、タグを打った回は止まる。** 公開にしてからタグを打つ

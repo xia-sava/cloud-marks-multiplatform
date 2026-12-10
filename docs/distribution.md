@@ -10,13 +10,13 @@
 | Windows のインストーラ | `cloudmarks-setup.exe` | `.github/workflows/release.yml` |
 | Android の APK | `cloudmarks.apk` | `.github/workflows/release.yml` |
 | Chrome の拡張 | インストーラが入れるフォルダ（`<インストール先>\extension\chrome`） | `.github/workflows/release.yml`（インストーラに入れる） |
-| Firefox の拡張 | AMO で署名した `.xpi` | `.github/workflows/extension-release.yml` |
+| Firefox の拡張 | AMO で署名した `.xpi` | `.github/workflows/release.yml`（拡張を署名するリリースだけ） |
 
 - インストーラは、デスクトップのアプリ、Native Messaging のホスト、Chrome の拡張のフォルダ、Firefox の `.xpi` を入れる（下の「インストーラ」）。
   `<インストール先>` は `%LOCALAPPDATA%\Programs\CloudMarks`
 - Chrome の拡張は、タグのコミットから作った配布版（`apps/extension/dist/chrome`）。リリースには単独で置かない。Chrome ウェブストアには出さない
 - Firefox の拡張は、AMO の自分で配る拡張（unlisted）として署名をもらう。AMO のストアのページは作らない。インストーラには、
-  `extension-latest` のリリースの `.xpi` を入れる
+  拡張を署名するリリースではそのリリースで署名した `.xpi` を、署名しないリリースでは `extension-latest` のリリースの `.xpi` を入れる
 
 ## 置き場所
 
@@ -25,13 +25,14 @@ GitHub のリポジトリ `xia-sava/cloud-marks-multiplatform` のリリース�
 
 | リリースのタグ | 置くファイル | 使いみち |
 |---|---|---|
-| `vX.Y.Z` | `cloudmarks-setup.exe`、`cloudmarks.apk` | どのバージョンで何を配ったかの記録。GitHub の「Latest」はこのリリースに付ける |
+| `vX.Y.Z` | `cloudmarks-setup.exe`、`cloudmarks.apk`。拡張を署名するリリースでは `cloudmarks-firefox-X.Y.Z.xpi` も | どのバージョンで何を配ったかの記録。Firefox の更新（`updates.json` の `update_link` が指す）。GitHub の「Latest」はこのリリースに付ける |
 | `latest` | `cloudmarks-setup.exe`、`cloudmarks.apk`、`latest.json`、`latest.json.sig` | アプリの更新。README のインストールの案内 |
-| `extension-vX.Y.Z` | `cloudmarks-firefox-X.Y.Z.xpi` | Firefox の更新（`updates.json` の `update_link` が指す） |
-| `extension-latest` | `cloudmarks-firefox.xpi`、`updates.json` | Firefox の更新（`update_url`）。`release.yml` がインストーラに入れる `.xpi` |
+| `extension-latest` | `cloudmarks-firefox.xpi`、`updates.json` | Firefox の更新（`update_url`）。拡張を署名しないリリースで、`release.yml` がインストーラに入れる `.xpi` |
+| `extension-v0.1.0`〜`extension-v0.2.1` | `cloudmarks-firefox-X.Y.Z.xpi` | 0.2.1 までの Firefox の拡張。`extension-latest` の `updates.json` がこれを指しているあいだは消さない |
 
-- `vX.Y.Z` と `extension-vX.Y.Z` はバージョンごとのリリースで、リリースのたびに新しく作る。`latest` と `extension-latest` は
-  固定のリリースで、リリースのたびに中のファイルだけを置き換える。固定のリリースは prerelease にし、「Latest」を付けない
+- `vX.Y.Z` はバージョンごとのリリースで、リリースのたびに新しく作る。`extension-v0.1.0`〜`extension-v0.2.1` もバージョンごとの
+  リリースだが、新しくは作らない。`latest` と `extension-latest` は固定のリリースで、中のファイルだけを置き換える。`latest` は
+  リリースのたびに、`extension-latest` は拡張を署名するリリースのたびに置き換える。固定のリリースは prerelease にし、「Latest」を付けない
 - 固定のリリースのファイルは、配布物を先に、更新情報（`latest.json`・`latest.json.sig`・`updates.json`）を最後に置き換える。
   更新情報が、まだ置いていない配布物を指すあいだを作らないため
 - タグ `latest` と `extension-latest` は、最初にリリースを作ったときのコミット（その時点の既定のブランチの先頭）を指したまま動かさない。
@@ -129,8 +130,8 @@ GitHub のリポジトリ `xia-sava/cloud-marks-multiplatform` のリリース�
 - 同じコミットにタグを打ち直しても `versionCode` は変わらない。そのコミットの `latest.json` を公開したあとなら、止まる。
   配ったものを直すときは、直したコミットで新しいバージョンを出す。
   Android は `versionCode` が下がる上書きを断り、アプリは自分より大きい `versionCode` しか案内しないので、配ったバージョンを下げる手段は無い
-- 拡張のバージョンは、`apps/extension/package.json` の `version`。タグ `extension-vX.Y.Z` の `X.Y.Z` と同じでなければ、
-  `extension-release.yml` が止まる。AMO は同じバージョンに 2 度署名しないので、拡張を出すたびに上げる
+- 拡張のバージョンは、`apps/extension/package.json` の `version`。いつ何にそろえるかは、下の「リリースの手順」。
+  AMO は同じバージョンに 2 度署名しないので、署名に出したバージョンは使い直せない
 - Firefox の拡張が求める Firefox の最小のバージョンは 142.0（manifest の `strict_min_version`）。`updates.json` の項目は
   `strict_min_version` を持たない。最小のバージョンを上げるときは、`updates.json` の項目にも足す。足さないと、新しい最小のバージョンより
   古い Firefox にも、新しいバージョンが案内される
@@ -165,7 +166,7 @@ Apache License 2.0 の NOTICE の中身と、ライセンスの本文を置く�
   4 つの出力（配布版と開発版の Chrome と Firefox）の直下に、`LICENSE` と `THIRD-PARTY-NOTICES.md` を入れる。インストーラの分は
   `:desktopApp:stageInstallerFiles`、APK の分は `:androidApp` の `copyLicenseAssets`、拡張の分は `apps/extension/scripts/build-extension.ts`
   がコピーする。どれも、ファイルが無ければビルドが止まる。アプリと拡張の画面には出さない
-- 拡張のビルドが `apps/extension` の外から読むのは、この 2 つのファイルだけ。`extension-release.yml` が AMO に添えるソースの zip にも入れる
+- 拡張のビルドが `apps/extension` の外から読むのは、この 2 つのファイルだけ。`release.yml` が AMO に添えるソースの zip にも入れる
 - 対象は、`apps/cm` の `:desktopApp` の `runtimeClasspath` と、`:androidApp` の `releaseRuntimeClasspath`。依存を足したとき、
   バージョンを上げたときは、表記も直す
 - Skiko の中の Skia とそのライブラリは、Skiko のバージョンが使う Skia の `DEPS` でバージョンを確かめる。Skiko を上げたときは、表と本文も見直す
@@ -215,9 +216,12 @@ Apache License 2.0 の NOTICE の中身と、ライセンスの本文を置く�
 - 配布版の Firefox の拡張は、manifest の `update_url`
   （`https://github.com/xia-sava/cloud-marks-multiplatform/releases/download/extension-latest/updates.json`）から更新情報を読み、
   Firefox が自分で更新する。開発版の拡張は `update_url` を持たない
-- `updates.json` は、gecko の ID ごとに、最新のバージョンの項目を 1 つだけ持つ。項目の `update_link` はバージョンごとのリリースの `.xpi`、
-  `update_hash` はその SHA-256（`sha256:` に小文字の 16 進を続けたもの）。書くのは `apps/extension/scripts/firefox-updates.ts`
-- Firefox の拡張は、アプリと別に更新される。新しい拡張と古いホスト、古い拡張と新しいホストが組み合わさる。Native Messaging の
+- `updates.json` は、gecko の ID ごとに、最新のバージョンの項目を 1 つだけ持つ。項目の `update_link` は、そのバージョンの `.xpi` を
+  置いたバージョンごとのリリースの `.xpi`、`update_hash` はその SHA-256（`sha256:` に小文字の 16 進を続けたもの）。
+  `release.yml` が書く `update_link` は `vX.Y.Z` のリリースを指す。0.2.1 までのバージョンの `.xpi` は `extension-vX.Y.Z` のリリースにある
+  （上の「置き場所」）。書くのは `apps/extension/scripts/firefox-updates.ts`
+- Firefox の拡張は、アプリと同じタグで出すが、アプリと別に更新される。Firefox の拡張は Firefox が自分で更新し、アプリは利用者が
+  設定の画面から更新するので、新しい拡張と古いホスト、古い拡張と新しいホストが組み合わさる。Native Messaging の
   メッセージの互換は、`docs/native-messaging.md` の決まりに従う。ホストは表に無い欄を無視し、知らない `protocol` には `invalidRequest` を返す。
   拡張は知らない `code` を受けても `message` を出す
 - 古いホストは、知らない種類（`type`）のメッセージも `invalidRequest` で断る。拡張は、`openApp` を古いホストに断られたらアプリの更新を促し、
@@ -225,27 +229,38 @@ Apache License 2.0 の NOTICE の中身と、ライセンスの本文を置く�
 
 ## リリースの手順
 
-アプリと拡張は、別のタグで別のワークフローがリリースする。
+アプリと拡張は、1 本のタグ `vX.Y.Z` で `release.yml` がまとめてリリースする。バージョンはアプリと拡張を合わせた全体のバージョンで、
+拡張だけを直したときも、新しいバージョンのタグを打って出す。
 
 | タグ | ワークフロー | 公開するもの |
 |---|---|---|
-| `extension-vX.Y.Z` | `extension-release.yml` | Firefox の拡張（`extension-vX.Y.Z` と `extension-latest` のリリース） |
-| `vX.Y.Z` | `release.yml` | インストーラと APK と更新情報（`vX.Y.Z` と `latest` のリリース） |
+| `vX.Y.Z` | `release.yml` | インストーラと APK と更新情報（`vX.Y.Z` と `latest` のリリース）。拡張を署名するリリースでは、Firefox の拡張も（`vX.Y.Z` と `extension-latest` のリリース） |
 
-1. 拡張を変えたら、`apps/extension/package.json` の `version` を上げ、先に `extension-vX.Y.Z` を打って拡張のリリースを終える
-2. そのあとで、同じコミットかそれより後のコミットに、アプリの `vX.Y.Z` を打つ。`release.yml` は `extension-latest` の `.xpi` を
-   インストーラに入れる。タグを打った回は、`.xpi` を取れないとき、`.xpi` のバージョンがタグのコミットの `package.json` の `version` と
-   違うときに止まる
-3. 拡張を変えていなければ、`vX.Y.Z` だけを打つ
+1. `apps/extension` を変えたら、`apps/extension/package.json` の `version` を、これから打つタグのバージョン（`X.Y.Z`）にするコミットを作る。
+   そのリリースは、拡張を署名するリリースになる。拡張を変えていなければ、`version` は前のままにする。そのリリースは、拡張を署名しないリリースになる
+2. `vX.Y.Z` を打つ
 
-- 拡張が新しいホストを必要とする変更（古いホストが知らない種類のメッセージを拡張が送るなど）でも、拡張を先に出す。アプリのリリースまでのあいだ、
-  Firefox が自分で更新した新しい拡張は古いホストとやり取りし、古いホストが断る機能は使えない（上の「拡張の更新」）。Chrome の拡張は
-  インストーラがタグのコミットから作って入れるので、アプリと一緒に新しくなり、バージョンも `package.json` の `version` と同じになる
+`release.yml` は、拡張のバージョン（`package.json` の `version`）を、`extension-latest` のリリースの `.xpi` のバージョンと、
+タグのバージョンと比べて、拡張を署名するリリースかを決める。
+
+- `extension-latest` の `.xpi` と同じなら、拡張を署名しないリリース。`extension-latest` の `.xpi` をインストーラに入れる
+- `extension-latest` の `.xpi` と違い、タグと同じなら、拡張を署名するリリース。AMO で署名し、署名した `.xpi` をインストーラに入れ、
+  `vX.Y.Z` と `extension-latest` のリリースにも置く。AMO の承認を待つので、署名しないリリースより 30 分ほど長くかかることがある
+- どちらとも違えば止まる。拡張を変えたのに `version` をタグのバージョンにそろえていないときなど
+- `extension-latest` の `.xpi` を取れなければ止まる
+- `extension-latest` の `.xpi` と同じかを先に見る。`extension-latest` まで公開したあとで全体を走らせ直しても、署名し直そうとはしない
+
+公開は、`vX.Y.Z` のリリース → `extension-latest` の `cloudmarks-firefox.xpi` → `extension-latest` の `updates.json` →
+`latest` のインストーラと APK → `latest` の `latest.json` と `latest.json.sig` の順に行う（`extension-latest` は拡張を署名するリリースだけ）。
+
+- 拡張が新しいホストを必要とする変更（古いホストが知らない種類のメッセージを拡張が送るなど）も、同じタグで出す。Firefox が自分で更新した
+  新しい拡張は、利用者がアプリを更新するまで古いホストとやり取りし、古いホストが断る機能は使えない（上の「拡張の更新」）。Chrome の拡張は
+  インストーラがタグのコミットから作って入れるので、アプリと一緒に新しくなる
 - タグは、前のリリースが終わってから打つ。同じワークフローで待てるのは 1 つだけで、待っているあいだに次が来ると、待っていた方は取り消される
 - 公開するのは、公開（public）のリポジトリで、アプリと拡張が更新を問い合わせるリポジトリと同じときだけ。非公開のリポジトリでは、
   タグを打った回が止まる
 - `release.yml` は、公開したあとに、アプリと同じ URL から更新情報と署名と配布物を取り直し、署名と SHA-256 を確かめる。アプリの読み手
-  （`UpdateCheckerGitHubTest`）でも読めることを確かめる。`extension-release.yml` も、Firefox と同じ URL から `updates.json` と `.xpi` を
+  （`UpdateCheckerGitHubTest`）でも読めることを確かめる。拡張を署名するリリースでは、Firefox と同じ URL から `updates.json` と `.xpi` も
   取り直して確かめる
 
 ### 手動実行
@@ -254,88 +269,106 @@ Apache License 2.0 の NOTICE の中身と、ライセンスの本文を置く�
   非公開のリポジトリでも走る
 - 手動で実行した回の `versionName` は `dev-<コミットの短い ID>`、`versionCode` はタグを打った回と同じ数え方。手動で実行した回の
   配布物を入れた端末には、同じコミットから出したリリースは届かない（`versionCode` が同じ）
+- 手動で実行した回は、Firefox の拡張を署名しない。AMO は同じバージョンに 2 度署名しないので、手動で実行した回に署名すると、
+  そのバージョンのリリースで署名できなくなる
 - 手動で実行した回は、`extension-latest` の `.xpi` を取れないときや、そのバージョンが `package.json` と違うときも、警告を出して進む。
-  取れなければ、Firefox の拡張を入れずに組む
-- `extension-release.yml` は手動実行を持たない。AMO は同じバージョンに 2 度署名しないため
+  取れれば `extension-latest` の `.xpi` を入れ、取れなければ Firefox の拡張を入れずに組む
 
 ## 失敗したときのやり直し
 
-### アプリのリリース（`release.yml`）
+`release.yml` のジョブは、次の順に進む。
 
-ジョブは `version`・`check` → `desktop`・`android` → `update-info` → `release` → `verify-published` の順に進む（`version` と `check` は並んで走る）。
+1. `version` と `check` が並んで走る
+2. `sign-firefox` と `android` が、`version` と `check` を待って並んで走る。`sign-firefox` は拡張を署名するリリースでだけ走り、
+   拡張を署名しないリリースと手動実行では飛ばされる
+3. `desktop` が、`sign-firefox` の終わりも待って走る
+4. `update-info` → `release` → `verify-published` の順に走る
 
-- **`release` より前で止まったとき：** 何も公開していない。一時的な失敗なら、失敗したジョブを走らせ直す。直すコミットが要るなら、
-  止まったタグを消し、直したコミットに同じバージョンのタグを打ってよい。止まったタグを残したまま新しいバージョンのタグを打つと、
-  リリースノートは前の `v*` のタグから書くので、止まったタグから先のコミットだけが載る
-- **`release` で止まったとき：** バージョンごとのリリースや `latest` の配布物だけが替わり、`latest.json` が古いままのことがある。
-  そのあいだ、更新しようとしたアプリは、ダウンロードしたファイルの確認に失敗する。失敗したジョブを走らせ直す（同じ成果物を置き直し、
-  確かめ直す）。ジョブのあいだで渡す成果物は 1 日で消える。消えていて、`latest` の `latest.json` がまだ前のバージョンなら、全体を走らせ直す
-  （配布物を組み直し、更新情報も書き直す）。`latest.json` まで替わっていれば、全体を走らせ直しても `version` で止まるので、
+失敗したジョブだけを走らせ直すのは `gh run rerun <run の ID> --failed`、全体を走らせ直すのは `gh run rerun <run の ID>`。
+ジョブのあいだで渡す成果物（配布物、更新情報、リリースノート、署名した `.xpi` など）は、タグを打った回では 7 日で消える。
+失敗したジョブだけを走らせ直せるのは、この 7 日のうち。
+
+拡張を署名するリリースでは、AMO に署名に出したあとで止まると、やり直し方が変わる。AMO は同じバージョンに 2 度署名しないので、
+`sign-firefox` を走らせ直すと断られる。全体を走らせ直したときも、`extension-latest` の `.xpi` がまだ前のバージョンなら、`version` が
+署名するほうへ進み、同じく断られる。
+
+- **署名に出す前に止まったとき**（拡張を署名しないリリースの `release` より前、署名するリリースの `sign-firefox` の署名のステップより前。
+  テスト、ビルド、`lint:firefox` など）**：** AMO には何も出しておらず、何も公開していない。一時的な失敗なら、失敗したジョブを走らせ直す。
+  直すコミットが要るなら、止まったタグを消し、直したコミットに同じバージョンのタグを打ってよい。止まったタグを残したまま新しいバージョンの
+  タグを打つと、リリースノートは前の `v*` のタグから書くので、止まったタグから先のコミットだけが載る。拡張を署名するリリースを新しい
+  バージョンで出し直すときは、`package.json` の `version` もそのバージョンにそろえる
+- **`sign-firefox` が成功したあと、`release` より前で止まったとき**（`sign-firefox` より後のジョブの `desktop`・`update-info`。
+  `sign-firefox` と並んで走る `android` もここに入る）**：** 何も公開していないが、AMO はこのバージョンに署名している。失敗したジョブだけを
+  走らせ直す（全体は走らせ直さない）。7 日を過ぎて走らせ直せなければ、下の「Firefox の拡張を手で公開する」の手順で拡張を公開してから、
+  全体を走らせ直す。直すコミットが要るなら、新しいバージョンで出し、`package.json` の `version` もそのバージョンにそろえて署名し直す
+- **署名の承認を待つ時間を過ぎたとき**（手での審査に回ったときなど）**：** AMO に出したバージョンは残り、承認されれば AMO の管理画面から
+  署名済みの `.xpi` をダウンロードできる。`desktop` 以降は走っておらず、アプリも公開していない。承認されたら、下の
+  「Firefox の拡張を手で公開する」の手順で拡張を公開してから、全体を走らせ直す。走らせ直した回は、`extension-latest` の `.xpi` が
+  `package.json` の `version` と同じなので署名せず、その `.xpi` をインストーラに入れて、アプリを同じ `vX.Y.Z` のリリースに公開する。
+  `sign-firefox` が署名のステップより後（`.xpi` を集める、確かめる、更新情報を書く、成果物を置くところ）で止まったときも同じ。
+  AMO の管理画面から `.xpi` を取り、手で公開してから全体を走らせ直す
+- **AMO にバージョンを作ったあとで、ソースを送るところ（`--upload-source-code`）だけで失敗したとき：** 同じバージョンはもう AMO にあるので、
+  `sign-firefox` を走らせ直しても断られる。AMO の管理画面から、そのバージョンにソースを添える。ソースは、`sign-firefox` と同じく
+  タグのコミットの `apps/extension`・`contracts/native-messaging`・`LICENSE`・`THIRD-PARTY-NOTICES.md` をまとめた zip
+  （`git archive --format=zip --output <zip> vX.Y.Z -- apps/extension contracts/native-messaging LICENSE THIRD-PARTY-NOTICES.md`）。
+  署名が済んで、管理画面から署名済みの `.xpi` をダウンロードできるようになったら、承認の時間切れと同じく、手で公開してから全体を走らせ直す
+- **`release` で止まったとき：** バージョンごとのリリースや固定のリリースのファイルの一部だけが替わり、`latest.json` が古いままのことがある。
+  そのあいだ、更新しようとしたアプリは、ダウンロードしたファイルの確認に失敗する。7 日のうちなら、失敗したジョブを走らせ直す
+  （同じ成果物を置き直し、確かめ直す）。7 日を過ぎていて、`latest` の `latest.json` がまだ前のバージョンなら、全体を走らせ直す
+  （配布物を組み直し、更新情報も書き直す）。ただし拡張を署名するリリースでは、その前に `extension-latest` の `updates.json` が
+  今回のバージョンを指していることを確かめ、指していなければ、下の「Firefox の拡張を手で公開する」の手順で拡張を公開する
+  （済んでいるところは飛ばす）。`latest.json` まで替わっていれば、全体を走らせ直しても `version` で止まるので、
   直したコミットで新しいバージョンを出す
 - **`verify-published` で止まったとき：** `latest.json` まで替わっている。全体を走らせ直すと、`version` の「`versionCode` が増えていない」で
-  止まる。一時的な失敗なら、`verify-published` だけを走らせ直す。公開したものが壊れていれば、直したコミットで新しいバージョンを出す
+  止まる。一時的な失敗なら、`verify-published` だけを走らせ直す。公開したものが壊れていれば、直したコミットで新しいバージョンを出す。
+  壊れていたのが Firefox の拡張なら、`package.json` の `version` もそのバージョンにそろえて署名し直す
 
-### 拡張のリリース（`extension-release.yml`）
+### Firefox の拡張を手で公開する
 
-ジョブは `version` → `sign` → `release` → `verify-published` の順に進む。
+署名済みの `.xpi` を、`release` と同じ置き場所に同じ順番で手で載せる。`.xpi` は、AMO の管理画面からダウンロードするか、
+`sign-firefox` が残した成果物 `firefox`（7 日残る）から取る。済んでいるところは飛ばしてよい。
 
-- **署名に出す前で止まったとき**（テスト、ビルド、`lint:firefox` など）**：** AMO には何も出していない。直してからタグを打ち直す。
-  AMO に出していないバージョンなら、止まったタグを消して、直したコミットに同じバージョンのタグを打ってよい
-- **署名の承認を待つ時間を過ぎたとき**（手での審査に回ったときなど）**：** AMO に出したバージョンは残り、承認されれば AMO の管理画面から
-  署名済みの `.xpi` をダウンロードできる。AMO は同じバージョンに 2 度署名しないので、`sign` を走らせ直しても断られる。承認されたら、
-  次の手順で手で公開する
-  1. タグのコミットを checkout する（`updates.json` に書くバージョンは `package.json` から読む）
-  2. 管理画面からダウンロードした `.xpi` の名前を `cloudmarks-firefox-X.Y.Z.xpi` にする。名前を変え忘れると、`updates.json` の
-     `update_link` が 404 になる
-  3. 載せる前に、`.xpi` の manifest を見る。バージョンが `X.Y.Z`、gecko の ID が `cloud-marks-multiplatform@sava.to`、`update_url` が
-     「拡張の更新」の「Firefox」の URL であることと、AMO の署名（`META-INF/mozilla.rsa`）があることを確かめる
-  4. `extension-vX.Y.Z` のリリースを `--verify-tag --latest=false` で作り、`.xpi` を載せる
-  5. `extension-latest` のリリースに、`cloudmarks-firefox.xpi` の名前で載せる（置き換える）。`extension-latest` のリリースがまだ無ければ、
-     `--prerelease --latest=false` で作る。説明のバージョンは `gh release edit` で今回のものに直す
-  6. `npm run updates-json` で書いた `updates.json` を、最後に `extension-latest` のリリースに載せる（置き換える）
-  7. 載せたあとに、`update_url` から `updates.json` を取り直し、今回のバージョンの項目の `update_link` の `.xpi` の SHA-256 が
-     `update_hash` と合うことを確かめる
-  8. 元のブランチへ戻る
+1. タグのコミットを checkout する（`updates.json` に書くバージョンは `package.json` から読む）
+2. `.xpi` の名前を `cloudmarks-firefox-X.Y.Z.xpi` にする。名前を変え忘れると、`updates.json` の `update_link` が 404 になる
+3. 載せる前に、`.xpi` の manifest を見る。バージョンが `X.Y.Z`、gecko の ID が `cloud-marks-multiplatform@sava.to`、`update_url` が
+   「拡張の更新」の「Firefox」の URL であることと、AMO の署名（`META-INF/mozilla.rsa`）があることを確かめる
+4. `vX.Y.Z` のリリースに `.xpi` を載せる。リリースがまだ無ければ `--verify-tag --latest=false` で作る。「Latest」は、全体を走らせ直した回が
+   アプリを公開するときに付ける
+5. `extension-latest` のリリースに、`cloudmarks-firefox.xpi` の名前で載せる（置き換える）。説明のバージョンは `gh release edit` で今回のものに直す
+6. `npm run updates-json` で書いた `updates.json` を、最後に `extension-latest` のリリースに載せる（置き換える）
+7. 載せたあとに、`update_url` から `updates.json` を取り直し、今回のバージョンの項目の `update_link` の `.xpi` の SHA-256 が
+   `update_hash` と合うことを確かめる
+8. 元のブランチへ戻る
 
-  ```sh
-  git checkout extension-vX.Y.Z
-  work=$(mktemp -d)
-  cp <ダウンロードした .xpi> "$work/cloudmarks-firefox-X.Y.Z.xpi"
-  unzip -p "$work/cloudmarks-firefox-X.Y.Z.xpi" manifest.json |
-    jq -r '.version, .browser_specific_settings.gecko.id, .browser_specific_settings.gecko.update_url'
-  unzip -Z1 "$work/cloudmarks-firefox-X.Y.Z.xpi" | grep -xF 'META-INF/mozilla.rsa'
-  gh release create extension-vX.Y.Z "$work/cloudmarks-firefox-X.Y.Z.xpi" --verify-tag \
-    --title "Firefox extension X.Y.Z" --notes "<リリースノート>" --latest=false
-  cp "$work/cloudmarks-firefox-X.Y.Z.xpi" "$work/cloudmarks-firefox.xpi"
-  gh release upload extension-latest "$work/cloudmarks-firefox.xpi" --clobber
-  # extension-latest のリリースがまだ無いときは、upload の代わりに次で作る
-  # gh release create extension-latest "$work/cloudmarks-firefox.xpi" --title "Latest Firefox extension" --notes "<説明>" --prerelease --latest=false
-  gh release edit extension-latest \
-    --notes "Firefox の拡張の最新のバージョン（X.Y.Z）です。Firefox は、このリリースに置いた更新情報で新しいバージョンを確かめます。"
-  (cd apps/extension && npm ci && npm run updates-json -- "$work/cloudmarks-firefox-X.Y.Z.xpi" "$work/updates.json")
-  gh release upload extension-latest "$work/updates.json" --clobber
-  curl -fsSL -o "$work/published-updates.json" \
-    https://github.com/xia-sava/cloud-marks-multiplatform/releases/download/extension-latest/updates.json
-  jq -r '.addons["cloud-marks-multiplatform@sava.to"].updates[] | select(.version == "X.Y.Z") | .update_link, .update_hash' \
-    "$work/published-updates.json"
-  curl -fsSL -o "$work/published.xpi" <上で出た update_link>
-  echo "sha256:$(sha256sum "$work/published.xpi" | cut -d' ' -f1)"   # 上で出た update_hash と同じであること
-  git switch -
-  ```
-
-  - 何も配っていないあいだ（`extension-latest` のリリースがまだ無いとき）は、手で公開する代わりに、`package.json` のバージョンを上げて
-    タグを打ち直してもよい
-- **AMO にバージョンを作ったあとで、ソースを送るところ（`--upload-source-code`）だけで失敗したとき：** 同じバージョンはもう AMO にあるので、
-  `sign` を走らせ直しても断られる。AMO の管理画面から、そのバージョンにソースを添える。ソースは、`extension-release.yml` と同じく
-  タグのコミットの `apps/extension`・`contracts/native-messaging`・`LICENSE`・`THIRD-PARTY-NOTICES.md` をまとめた zip
-  （`git archive --format=zip --output <zip> extension-vX.Y.Z -- apps/extension contracts/native-messaging LICENSE THIRD-PARTY-NOTICES.md`）。
-  署名が済んで、管理画面から署名済みの `.xpi` をダウンロードできるようになっていれば、上の手順で手で公開する
-- **`release` か `verify-published` で止まったとき：** `sign` の成果物（署名済みの `.xpi` と `updates.json`）は 7 日残るので、失敗したジョブを
-  走らせ直す。7 日を過ぎたら署名し直せないので、上の手順で手で公開する（`.xpi` は AMO の管理画面からダウンロードする）
+```sh
+git checkout vX.Y.Z
+work=$(mktemp -d)
+cp <ダウンロードした .xpi> "$work/cloudmarks-firefox-X.Y.Z.xpi"
+unzip -p "$work/cloudmarks-firefox-X.Y.Z.xpi" manifest.json |
+  jq -r '.version, .browser_specific_settings.gecko.id, .browser_specific_settings.gecko.update_url'
+unzip -Z1 "$work/cloudmarks-firefox-X.Y.Z.xpi" | grep -xF 'META-INF/mozilla.rsa'
+gh release create vX.Y.Z "$work/cloudmarks-firefox-X.Y.Z.xpi" --verify-tag \
+  --title "X.Y.Z" --notes "<リリースノート>" --latest=false
+# vX.Y.Z のリリースがもうあるときは、create の代わりに次で載せる
+# gh release upload vX.Y.Z "$work/cloudmarks-firefox-X.Y.Z.xpi" --clobber
+cp "$work/cloudmarks-firefox-X.Y.Z.xpi" "$work/cloudmarks-firefox.xpi"
+gh release upload extension-latest "$work/cloudmarks-firefox.xpi" --clobber
+gh release edit extension-latest \
+  --notes "Firefox の拡張の最新のバージョン（X.Y.Z）です。Firefox は、このリリースに置いた更新情報で新しいバージョンを確かめます。"
+(cd apps/extension && npm ci && npm run updates-json -- "$work/cloudmarks-firefox-X.Y.Z.xpi" "$work/updates.json")
+gh release upload extension-latest "$work/updates.json" --clobber
+curl -fsSL -o "$work/published-updates.json" \
+  https://github.com/xia-sava/cloud-marks-multiplatform/releases/download/extension-latest/updates.json
+jq -r '.addons["cloud-marks-multiplatform@sava.to"].updates[] | select(.version == "X.Y.Z") | .update_link, .update_hash' \
+  "$work/published-updates.json"
+curl -fsSL -o "$work/published.xpi" <上で出た update_link>
+echo "sha256:$(sha256sum "$work/published.xpi" | cut -d' ' -f1)"   # 上で出た update_hash と同じであること
+git switch -
+```
 
 ## secrets
 
-`release.yml` と `extension-release.yml` は、リポジトリの secrets を読む。secrets は、それを使うステップにだけ渡す。
+`release.yml` は、リポジトリの secrets を読む。secrets は、それを使うステップにだけ渡す。
 
 | 名前 | 中身 | 使うジョブ |
 |---|---|---|
@@ -343,9 +376,9 @@ Apache License 2.0 の NOTICE の中身と、ライセンスの本文を置く�
 | `ANDROID_KEYSTORE_BASE64` | APK に署名する鍵のキーストアを base64 にしたもの | `release.yml` の `android` |
 | `ANDROID_KEYSTORE_PASSWORD` | キーストアのパスワード | `release.yml` の `android` |
 | `ANDROID_KEY_PASSWORD` | キーストアの中の鍵のパスワード。鍵の別名（`cloudmarks`）は秘密ではないので、ワークフローに書く | `release.yml` の `android` |
-| `AMO_JWT_ISSUER` | AMO の API の鍵の発行者（JWT issuer） | `extension-release.yml` の `sign` |
-| `AMO_JWT_SECRET` | AMO の API の鍵の秘密（JWT secret） | `extension-release.yml` の `sign` |
+| `AMO_JWT_ISSUER` | AMO の API の鍵の発行者（JWT issuer） | `release.yml` の `sign-firefox` |
+| `AMO_JWT_SECRET` | AMO の API の鍵の秘密（JWT secret） | `release.yml` の `sign-firefox` |
 
-- secrets が無ければ、そのジョブは足りない名前を挙げて止まる
-- 署名の鍵を持つジョブは、リリースを書き換える権限を持たない。リリースを書き換える権限（`contents: write`）を持つのは、それぞれの
+- secrets が無ければ、そのジョブは足りない名前を挙げて止まる。AMO の鍵は、拡張を署名するリリースでだけ読む
+- 署名の鍵を持つジョブは、リリースを書き換える権限を持たない。リリースを書き換える権限（`contents: write`）を持つのは、
   `release` ジョブだけ

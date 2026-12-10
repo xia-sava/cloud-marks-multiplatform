@@ -31,7 +31,7 @@ describe("firefoxUpdates", () => {
             {
               version: VERSION,
               update_link:
-                "https://github.com/xia-sava/cloud-marks-multiplatform/releases/download/extension-v1.2.3/cloudmarks-firefox-1.2.3.xpi",
+                "https://github.com/xia-sava/cloud-marks-multiplatform/releases/download/v1.2.3/cloudmarks-firefox-1.2.3.xpi",
               update_hash: `sha256:${SHA256}`,
             },
           ],
