@@ -46,7 +46,7 @@ private val CONFIRMATION_LINE_SPACING = 8.dp
  * 戻せる時点の一覧を並べる。
  *
  * 一覧は、読んでいる最中は真ん中にインジケーターを出し、読めなければその理由を、戻せる時点が無ければそのことを出す。
- * 戻せる時点は、新しい順に 1 行ずつ、その日時（[formatRevisionTime]）だけを出す。行を押すと、その時点を [onSelect] に渡す。
+ * 戻せる時点は、新しい順に 1 行ずつ、その日時（[formatLocalTime]）だけを出す。行を押すと、その時点を [onSelect] に渡す。
  * 時点を選んでいるあいだ（読んでいる・確かめている・戻している）は、行を押せない。右端に縦のスクロールバー（[ListVerticalScrollbar]）を出す。
  *
  * 選んだ時点を読めたら、戻すかを確かめるダイアログ（[RestoreConfirmationDialog]）を出す。
@@ -126,7 +126,7 @@ private fun RevisionRows(revisions: List<Revision>, selectable: Boolean, onSelec
             items(revisions, key = { it.versionId }) { revision ->
                 Column {
                     Text(
-                        text = formatRevisionTime(revision.lastModified),
+                        text = formatLocalTime(revision.lastModified),
                         style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -162,7 +162,7 @@ private fun RestoreConfirmationDialog(
         title = { Text(RESTORE_CONFIRMATION_TITLE) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(CONFIRMATION_LINE_SPACING)) {
-                Text(restoreConfirmation(formatRevisionTime(loaded.revision.lastModified)))
+                Text(restoreConfirmation(formatLocalTime(loaded.revision.lastModified)))
                 Text(revisionCountsLine(loaded.manifest.counts()))
                 currentCounts?.let { Text(currentCountsLine(it)) }
                 savedByLine(loaded.manifest.header.updatedBy)?.let { Text(it) }

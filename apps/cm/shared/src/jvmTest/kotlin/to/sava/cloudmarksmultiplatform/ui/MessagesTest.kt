@@ -285,23 +285,23 @@ class MessagesTest {
         )
     }
 
-    // 戻せる時点の日時は、月・日・時・分を 0 埋めの 2 桁にする
+    // 画面に出す日時は、月・日・時・分を 0 埋めの 2 桁にする
     @Test
-    fun revisionTimeIsZeroPadded() {
-        assertEquals("2026/03/04 05:06", formatRevisionTime(Instant.parse("2026-03-04T05:06:07Z"), TimeZone.UTC))
-        assertEquals("2026/11/17 14:08", formatRevisionTime(Instant.parse("2026-11-17T14:08:59Z"), TimeZone.UTC))
+    fun localTimeIsZeroPadded() {
+        assertEquals("2026/03/04 05:06", formatLocalTime(Instant.parse("2026-03-04T05:06:07Z"), TimeZone.UTC))
+        assertEquals("2026/11/17 14:08", formatLocalTime(Instant.parse("2026-11-17T14:08:59Z"), TimeZone.UTC))
     }
 
-    // 戻せる時点の日時は、渡したタイムゾーンのローカル時刻で出し、日付が繰り上がる
+    // 画面に出す日時は、渡したタイムゾーンのローカル時刻で出し、日付が繰り上がる
     @Test
-    fun revisionTimeFollowsTimeZone() {
+    fun localTimeFollowsTimeZone() {
         assertEquals(
             "2026/11/18 00:05",
-            formatRevisionTime(Instant.parse("2026-11-17T15:05:00Z"), TimeZone.of("Asia/Tokyo")),
+            formatLocalTime(Instant.parse("2026-11-17T15:05:00Z"), TimeZone.of("Asia/Tokyo")),
         )
         assertEquals(
             "2027/01/01 00:00",
-            formatRevisionTime(Instant.parse("2026-12-31T15:00:00Z"), TimeZone.of("Asia/Tokyo")),
+            formatLocalTime(Instant.parse("2026-12-31T15:00:00Z"), TimeZone.of("Asia/Tokyo")),
         )
     }
 
@@ -471,13 +471,13 @@ class MessagesTest {
         assertEquals(listOf("赤", "オレンジ", "黄", "緑", "青緑", "青", "紫", "ピンク"), DeviceColor.entries.map(::deviceColorName))
     }
 
-    // 端末が最後に項目を開いた日時の行は、渡したタイムゾーンのローカル時刻で、秒まで 2 桁に揃える
+    // 端末が最後に項目を開いた日時の行は、渡したタイムゾーンのローカル時刻で、分まで 2 桁に揃える
     @Test
     fun lastOpenedAtLineIsLocalTime() {
         val time = Instant.parse("2026-12-24T12:30:15.789Z")
 
-        assertEquals("最後に開いた日時：2026-12-24 21:30:15", lastOpenedAtLine(time, TimeZone.of("Asia/Tokyo")))
-        assertEquals("最後に開いた日時：2026-01-02 03:04:05", lastOpenedAtLine(Instant.parse("2026-01-02T03:04:05Z"), TimeZone.UTC))
+        assertEquals("最後に開いた日時：2026/12/24 21:30", lastOpenedAtLine(time, TimeZone.of("Asia/Tokyo")))
+        assertEquals("最後に開いた日時：2026/01/02 03:04", lastOpenedAtLine(Instant.parse("2026-01-02T03:04:05Z"), TimeZone.UTC))
     }
 
     // 端末を消す確認の本文は、端末の名前を入れる

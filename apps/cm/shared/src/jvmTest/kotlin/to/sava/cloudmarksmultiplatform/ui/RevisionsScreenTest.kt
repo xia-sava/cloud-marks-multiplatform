@@ -58,9 +58,9 @@ private val laterRootItems: (ControllerFixture) -> Unit = { fixture ->
     fixture.store.replaceItemsAsOtherWriter(ROOT_ID, fileId(30), LATER_ROOT_ITEMS)
 }
 
-/** マニフェストのバージョンのうち、いまのもの以外の `LastModified` の表記（[formatRevisionTime]）。新しい順。 */
+/** マニフェストのバージョンのうち、いまのもの以外の `LastModified` の表記（[formatLocalTime]）。新しい順。 */
 private fun ControllerFixture.revisionTimes(): List<String> =
-    store.versionsOf(manifestKey(store.prefix)).drop(1).map { formatRevisionTime(it.lastModified) }
+    store.versionsOf(manifestKey(store.prefix)).drop(1).map { formatLocalTime(it.lastModified) }
 
 /** 設定の画面を開く。 */
 @OptIn(ExperimentalTestApi::class)
@@ -112,7 +112,7 @@ class RevisionsScreenTest {
         // 設定の画面のボタンは無くなり、AppBar の題だけになる
         onNodeWithText(REVISIONS_TITLE).assertIsDisplayed()
         val (newer, older) = fixture.revisionTimes()
-        assertEquals(formatRevisionTime(LATER), newer)
+        assertEquals(formatLocalTime(LATER), newer)
         val newerTop = onNodeWithText(newer).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
         val olderTop = onNodeWithText(older).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
         assertTrue(newerTop < olderTop)
@@ -182,10 +182,10 @@ class RevisionsScreenTest {
         },
     ) { fixture ->
         openRevisionsScreen()
-        onNodeWithText(formatRevisionTime(LATER)).performClick()
+        onNodeWithText(formatLocalTime(LATER)).performClick()
         waitForIdle()
 
-        onNodeWithText(restoreConfirmation(formatRevisionTime(LATER))).assertIsDisplayed()
+        onNodeWithText(restoreConfirmation(formatLocalTime(LATER))).assertIsDisplayed()
         onNodeWithText(revisionCountsLine(initialManifest().counts())).assertIsDisplayed()
         listOf("android", "desktop", "host").map { assertNotNull(savedByLine(it)) }.forEach { line ->
             onNodeWithText(line).assertDoesNotExist()

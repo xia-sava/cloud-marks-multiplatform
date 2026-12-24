@@ -505,7 +505,7 @@ private fun RestoredNotice(
     LaunchedEffect(restored, visible) {
         if (restored == null || !visible) return@LaunchedEffect
         hostState.showSnackbar(
-            message = restoredNotice(formatRevisionTime(restored.lastModified)),
+            message = restoredNotice(formatLocalTime(restored.lastModified)),
             duration = SnackbarDuration.Long,
         )
         currentOnDismiss()

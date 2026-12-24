@@ -208,23 +208,9 @@ internal const val OTHER_DEVICES_TITLE = "ほかの端末"
 /** 設定の画面の、ほかの端末の一覧が空であることを伝える文。 */
 internal const val NO_OTHER_DEVICES_NOTICE = "ほかの端末はまだありません。"
 
-/** 設定の画面の、ほかの端末の一覧の、端末が最後に項目を開いた日時の行。[timeZone] のローカル時刻で書く。 */
+/** 設定の画面の、ほかの端末の一覧の、端末が最後に項目を開いた日時の行。[timeZone] のローカル時刻で書く（[formatLocalTime]）。 */
 internal fun lastOpenedAtLine(time: Instant, timeZone: TimeZone = TimeZone.currentSystemDefault()): String =
-    "最後に開いた日時：${LAST_OPENED_AT_FORMAT.format(time.toLocalDateTime(timeZone))}"
-
-private val LAST_OPENED_AT_FORMAT = LocalDateTime.Format {
-    year()
-    char('-')
-    monthNumber()
-    char('-')
-    day()
-    char(' ')
-    hour()
-    char(':')
-    minute()
-    char(':')
-    second()
-}
+    "最後に開いた日時：${formatLocalTime(time, timeZone)}"
 
 /** ほかの端末の端末ファイルを消す確認の題。 */
 internal const val DELETE_DEVICE_TITLE = "端末を削除しますか？"
@@ -389,7 +375,7 @@ private const val REVISION_INCOMPLETE_NOTICE = "この時点のデータの一�
 private const val REVISION_UPDATE_REQUIRED_NOTICE = "この時点のデータは形式が新しいため、戻せません。アプリを更新してください。"
 private const val REVISION_CORRUPT_NOTICE = "この時点のデータが壊れているため、戻せません。"
 
-private val REVISION_TIME_FORMAT = LocalDateTime.Format {
+private val LOCAL_TIME_FORMAT = LocalDateTime.Format {
     year()
     char('/')
     monthNumber()
@@ -401,9 +387,12 @@ private val REVISION_TIME_FORMAT = LocalDateTime.Format {
     minute()
 }
 
-/** 戻せる時点の日時の表記。[timeZone] のローカル時刻の `YYYY/MM/DD HH:mm`（例：`2026/11/17 14:08`）。月・日・時・分は 2 桁。 */
-internal fun formatRevisionTime(time: Instant, timeZone: TimeZone = TimeZone.currentSystemDefault()): String =
-    REVISION_TIME_FORMAT.format(time.toLocalDateTime(timeZone))
+/**
+ * 画面に出す日時（戻せる時点と、端末が最後に項目を開いた日時）の表記。[timeZone] のローカル時刻の `YYYY/MM/DD HH:mm`
+ * （例：`2026/11/17 14:08`）。月・日・時・分は 2 桁。
+ */
+internal fun formatLocalTime(time: Instant, timeZone: TimeZone = TimeZone.currentSystemDefault()): String =
+    LOCAL_TIME_FORMAT.format(time.toLocalDateTime(timeZone))
 
 /** 戻せる時点の一覧を読めなかった失敗を、利用者に見せる文にする。 */
 internal fun describeRevisionListFailure(failure: SyncFailure): UiMessage =
@@ -425,7 +414,7 @@ private fun describeRevisionFailure(failure: RevisionFailure, syncFailureHeading
         is RevisionFailure.Corrupt -> UiMessage(REVISION_CORRUPT_NOTICE, failure.problem.toString())
     }
 
-/** 以前の状態に戻す確認の本文。[time] は戻す時点の日時（[formatRevisionTime]）。 */
+/** 以前の状態に戻す確認の本文。[time] は戻す時点の日時（[formatLocalTime]）。 */
 internal fun restoreConfirmation(time: String): String = "$time の状態に戻します。それより後の変更は、すべて取り消されます。"
 
 /** 以前の状態に戻す確認の、戻す時点のフォルダと項目の数の行。 */
@@ -443,7 +432,7 @@ internal fun savedByLine(updatedBy: String): String? =
         else -> null
     }
 
-/** 以前の状態に戻せたことのお知らせ。[time] は戻した時点の日時（[formatRevisionTime]）。 */
+/** 以前の状態に戻せたことのお知らせ。[time] は戻した時点の日時（[formatLocalTime]）。 */
 internal fun restoredNotice(time: String): String = "$time の状態に戻しました。"
 
 /** 設定の画面の、「アプリの更新」の節の見出し。 */
