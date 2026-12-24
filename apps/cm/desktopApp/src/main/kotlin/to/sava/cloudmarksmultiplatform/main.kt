@@ -1,5 +1,6 @@
 package to.sava.cloudmarksmultiplatform
 
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.DpSize
@@ -8,8 +9,11 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.merge
+import to.sava.cloudmarksmultiplatform.app.ForegroundReturns
 import to.sava.cloudmarksmultiplatform.app.createCloudMarksController
 import to.sava.cloudmarksmultiplatform.app.watchStorageChanges
+import to.sava.cloudmarksmultiplatform.app.windowsNetworkAvailability
 import to.sava.cloudmarksmultiplatform.browser.desktopBrowserOpener
 import to.sava.cloudmarksmultiplatform.logging.FileLog
 import to.sava.cloudmarksmultiplatform.settings.WindowsDpapiProtector
@@ -22,6 +26,7 @@ import to.sava.cloudmarksmultiplatform.window.acquireInstanceLock
 import to.sava.cloudmarksmultiplatform.window.deiconifiedExtendedState
 import to.sava.cloudmarksmultiplatform.window.rememberGeometryWindowState
 import to.sava.cloudmarksmultiplatform.window.requestShowWindow
+import to.sava.cloudmarksmultiplatform.window.returnFromOtherAppListener
 import to.sava.cloudmarksmultiplatform.window.saveWindowGeometryChanges
 import to.sava.cloudmarksmultiplatform.window.watchShowWindowRequests
 import to.sava.cloudmarksmultiplatform.window.windowGeometryOf
@@ -56,12 +61,16 @@ fun main() {
     if (instanceLock is InstanceLockResult.Failed) {
         fileLog.write("多重起動を防ぐロックを取れなかったので、防がずに起動する: ${instanceLock.reason}")
     }
+    // ウィンドウが前面に戻ったことの知らせ。ウィンドウから知らせ、コントローラが受けて S3 から読み直す
+    val foregroundReturns = ForegroundReturns(TimeSource.Monotonic)
     val controller = createCloudMarksController(
         appFiles = appFiles,
         protector = WindowsDpapiProtector,
         timeSource = TimeSource.Monotonic,
         updatedBy = UPDATED_BY,
-        storageChanges = { log -> watchStorageChanges(appFiles, log) },
+        storageChanges = { log ->
+            merge(watchStorageChanges(appFiles, log), foregroundReturns.returns, windowsNetworkAvailability(log))
+        },
         defaultDeviceName = desktopDeviceName(),
         browserOpener = { log -> desktopBrowserOpener(appFiles, distributed, log) },
         itemSharer = null,
@@ -99,6 +108,12 @@ fun main() {
             // あとから起動したアプリから知らせを受けたら、ウィンドウを前に出す
             LaunchedEffect(Unit) {
                 watchShowWindowRequests(appFiles.showWindowFile, fileLog::write).collect { bringWindowToFront(window) }
+            }
+            // ほかのアプリから戻ったことを知らせる。起動して初めてのフォーカスも受け取れるよう、ウィンドウを見せる前に足す
+            DisposableEffect(window) {
+                val listener = returnFromOtherAppListener(foregroundReturns::onForeground)
+                window.addWindowFocusListener(listener)
+                onDispose { window.removeWindowFocusListener(listener) }
             }
             CloudMarksApp(controller, updater, onReadyToExit = exit, searchShortcut = searchShortcut)
         }

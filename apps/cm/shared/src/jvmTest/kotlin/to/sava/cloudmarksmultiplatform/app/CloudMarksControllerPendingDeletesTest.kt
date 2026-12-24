@@ -325,7 +325,7 @@ class CloudMarksControllerPendingDeletesTest {
         assertFalse(online.state.write.writing)
     }
 
-    // 読み直すボタンと、S3 から読み直すきっかけの知らせ（Android のネットワークの復帰を含む）で読み直せたら、溜めた削除を書く。
+    // 読み直すボタンと、S3 から読み直すきっかけの知らせ（ネットワークにつながったことを含む）で読み直せたら、溜めた削除を書く。
     // いくつのフォルダにまたがっても、マニフェストの書き換え 1 回にまとめる。書けたら溜めた削除を空にし、記録のファイルを消す
     @Test
     fun pendingDeletesAreAppliedAfterReread() = runTest {

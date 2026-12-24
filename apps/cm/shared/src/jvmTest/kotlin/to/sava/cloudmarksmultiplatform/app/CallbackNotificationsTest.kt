@@ -36,8 +36,8 @@ private class FakeRegistration {
 
 // runCurrent が ExperimentalCoroutinesApi であるため。
 @OptIn(ExperimentalCoroutinesApi::class)
-class NetworkAvailabilityTest {
-    // 集め始めると登録し、コールバックが呼ばれるたびに知らせる。集めるのをやめると登録を外す
+class CallbackNotificationsTest {
+    // 集め始めると登録し、コールバックが呼ばれるたびに知らせる。集めるのをやめると登録を解除する
     @Test
     fun registersWhileCollectingAndNotifiesOnEachCall() = runTest {
         val registration = FakeRegistration()

@@ -37,7 +37,7 @@ class CloudMarksApplication : Application() {
         private set
 
     /** 画面が前面に戻ったことの知らせ。[MainActivity] の `onStart` から知らせ、コントローラが受けて S3 から読み直す。 */
-    val foregroundReturns = ForegroundReturns()
+    val foregroundReturns = ForegroundReturns(ElapsedRealtimeTimeSource)
 
     override fun onCreate() {
         super.onCreate()

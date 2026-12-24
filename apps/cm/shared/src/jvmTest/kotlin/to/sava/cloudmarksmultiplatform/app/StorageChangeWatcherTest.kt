@@ -2,12 +2,16 @@ package to.sava.cloudmarksmultiplatform.app
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -26,6 +30,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 
 /**
  * 変化を待つ上限。Windows の見張りは遅れることがあるので、長めにとる。
@@ -181,6 +186,25 @@ class StorageChangeWatcherTest {
         assertEquals(emptyList(), notifications)
         assertEquals(1, logs.size)
         assertFalse(logs.single().contains(notDirectory.toString()), "ログにパスを含めない")
+    }
+
+    // 見張りを始められずに終わっても、合わせたほかの知らせは続く
+    // runCurrent が ExperimentalCoroutinesApi であるため。
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun otherNotificationsContinueAfterFailureToStart() = runTest {
+        val file = temporaryFolder.newFile().toPath().resolve(WATCHED_FILE_NAME)
+        val ended = CompletableDeferred<Unit>()
+        val failing = watchFileChanges(file, WATCHED_FILE_DESCRIPTION, log = {}).onCompletion { ended.complete(Unit) }
+        val foregroundReturns = ForegroundReturns(TestTimeSource()).apply { onForeground() }
+        var received = 0
+        backgroundScope.launch { merge(failing, foregroundReturns.returns).collect { received++ } }
+        ended.await()
+
+        foregroundReturns.onForeground()
+        runCurrent()
+
+        assertEquals(1, received)
     }
 
     // 見張りを始められないときのログは、渡した見張るファイルの呼び名で始まる

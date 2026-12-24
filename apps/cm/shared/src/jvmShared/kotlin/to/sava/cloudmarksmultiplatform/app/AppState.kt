@@ -212,18 +212,22 @@ data class AppState(
         }
 
     /**
-     * 以前の状態に戻すことを受け付けるか。読み書きできるツリーがあり、マニフェストを読んでいる最中でも、操作を書いている最中
-     * （戻している最中を含む）でも、設定の保存の最中でもないとき。以前の状態に戻す画面を開くときと、戻すと決めたときに確かめる。
+     * 以前の状態に戻すことを受け付けるか。読み書きできるツリーがあり、マニフェストを読んでいる最中（[BrowseState.loading]）でも、
+     * 操作を書いている最中（戻している最中を含む）でも、設定の保存の最中でもないとき。以前の状態に戻す画面を開くときと、
+     * 戻すと決めたときに確かめる。
      */
     val canRestore: Boolean
         get() = browse.tree != null && !browse.readOnly && !browse.loading && !write.writing && !settings.status.busy
 
-    /** S3 から読み直せるか。メインの画面で、マニフェストを読んでいる最中でも、操作を書いている最中でもないとき。 */
+    /**
+     * 利用者が S3 から読み直せるか。メインの画面で、マニフェストを読んでいる最中（[BrowseState.loading]）でも、
+     * 操作を書いている最中でもないとき。
+     */
     val canReload: Boolean get() = screen == Screen.MAIN && !browse.loading && !write.writing
 
     /**
-     * データを変える操作を受け付けるか。メインの画面で、読み書きできるツリーがあり、マニフェストを読んでいる最中でも、
-     * 操作を書いている最中でもないとき。
+     * データを変える操作を受け付けるか。メインの画面で、読み書きできるツリーがあり、マニフェストを読んでいる最中
+     * （[BrowseState.loading]）でも、操作を書いている最中でもないとき。
      */
     val canWrite: Boolean
         get() = screen == Screen.MAIN && browse.tree != null && !browse.readOnly && !browse.loading && !write.writing

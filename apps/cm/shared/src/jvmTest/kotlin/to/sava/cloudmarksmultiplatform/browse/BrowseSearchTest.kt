@@ -366,6 +366,28 @@ class BrowseSearchTest {
         assertEquals(FolderReadResult.Loaded(listOf(item(4))), after.folderReads[A2])
     }
 
+    // 知らせによる読み直しで一緒に読むのは、検索を閉じていれば開くフォルダだけ。検索を開いていれば、読んだ結果を持つフォルダのうち、
+    // 項目ファイルが替わったものと、読めなかったものも読む。同じ項目ファイルで読めた・壊れていたフォルダ、まだ読んでいないフォルダ、
+    // 新しいツリーに無いフォルダは読まない
+    @Test
+    fun storageChangeRereadLoadsChangedFoldersWhileSearching() {
+        val closed = browseWithUnreadItems()
+            .withFolderRead("\"etag-1\"", A1, FolderReadResult.Loaded(A1_ITEMS))
+            .withFolderRead("\"etag-1\"", A1A, FolderReadResult.Broken(BROKEN))
+            .withFolderRead("\"etag-1\"", A2, FolderReadResult.Loaded(listOf(item(4))))
+        val opened = closed.openSearch()
+        val same = loadedTree(entriesWithItemFiles()).state
+        val changed = loadedTree(entriesWithItemFiles().map { if (it.id == A2) it.copy(items = fileId(8)) else it }).state
+        val failed = opened.withFolderRead("\"etag-1\"", A1, FolderReadResult.Failed(FAILURE))
+
+        assertEquals(setOf(ROOT), closed.foldersToRereadIn(changed))
+        assertEquals(setOf(ROOT), opened.foldersToRereadIn(same))
+        assertEquals(setOf(ROOT, A2), opened.foldersToRereadIn(changed))
+        assertEquals(setOf(ROOT, A1), failed.foldersToRereadIn(same))
+        assertEquals(setOf(ROOT), browseWithUnreadItems().openSearch().foldersToRereadIn(changed))
+        assertEquals(setOf(ROOT), opened.foldersToRereadIn(loadedTree(entriesWithItemFiles().filter { it.id != A2 }).state))
+    }
+
     // 接続を作り直した（cleared）あとは前の結果が無いので、読んだマニフェストと一緒に読んだ結果のほかは何も引き継がない
     @Test
     fun withTreeReadAfterClearedKeepsNothing() {

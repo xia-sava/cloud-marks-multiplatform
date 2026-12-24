@@ -101,9 +101,9 @@ class CloudMarksControllerStorageChangeTest {
         assertNull(fixture.state.write.outcome)
     }
 
-    // マニフェストを読んでいる最中に来た知らせでは、何も起きない（読み直しを重ねない）
+    // マニフェストを読んでいる最中に来た知らせは、そのあいだは読み直しを重ねず、読み終えたあとの 1 回の読み直しにまとめる
     @Test
-    fun changeNotificationWhileLoadingIsDropped() = runTest {
+    fun changeNotificationsWhileLoadingAreRereadOnceAfterwards() = runTest {
         val fixture = started()
         val manifestGetsBefore = fixture.store.gets(fixture.isManifest).size
         val gate = fixture.stopNextGet(fixture.isManifest)
@@ -111,33 +111,36 @@ class CloudMarksControllerStorageChangeTest {
         runCurrent()
         assertTrue(fixture.state.browse.loading)
 
-        fixture.storageChanges.emit(Unit)
+        repeat(2) { fixture.storageChanges.emit(Unit) }
         runCurrent()
+        assertEquals(manifestGetsBefore + 1, fixture.store.gets(fixture.isManifest).size)
         gate.complete(Unit)
         runCurrent()
 
-        assertEquals(manifestGetsBefore + 1, fixture.store.gets(fixture.isManifest).size)
+        assertEquals(manifestGetsBefore + 2, fixture.store.gets(fixture.isManifest).size)
         assertFalse(fixture.state.browse.loading)
     }
 
-    // 操作を書いている最中に来た知らせでは、何も起きない（書き込みの手順 1 の GET のほかに、マニフェストを GET しない）
+    // 操作を書いている最中に来た知らせは、書き終えたあとの 1 回の読み直しにまとめる。書いた結果は消さない
     @Test
-    fun changeNotificationWhileWritingIsDropped() = runTest {
+    fun changeNotificationsWhileWritingAreRereadOnceAfterwards() = runTest {
         val fixture = started()
         val manifestGetsBefore = fixture.store.gets(fixture.isManifest).size
-        val gate = fixture.stopNextGet(fixture.isManifest)
+        val gate = fixture.stopNextPut(fixture.isManifest)
         fixture.controller.createFolder(ROOT_ID, "C")
         runCurrent()
         assertTrue(fixture.state.write.writing)
 
-        fixture.storageChanges.emit(Unit)
+        repeat(2) { fixture.storageChanges.emit(Unit) }
         runCurrent()
+        assertEquals(manifestGetsBefore + 1, fixture.store.gets(fixture.isManifest).size)
         gate.complete(Unit)
         runCurrent()
 
-        assertEquals(manifestGetsBefore + 1, fixture.store.gets(fixture.isManifest).size)
+        assertEquals(manifestGetsBefore + 2, fixture.store.gets(fixture.isManifest).size)
         assertEquals(WriteOutcome.Written, fixture.state.write.outcome)
         assertFalse(fixture.state.write.writing)
+        assertEquals(fixture.store.storedManifest(), fixture.state.browse.tree?.manifest)
     }
 
     // 設定が無いときに来た知らせでは、何も起きない（接続も作らない）

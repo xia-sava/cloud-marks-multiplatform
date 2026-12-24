@@ -7,8 +7,8 @@ Kotlin Multiplatform / Compose Multiplatform で、Android と Windows Desktop �
 | モジュール | 受け持ち |
 |---|---|
 | `:shared` | 両方で使うコード。ターゲットは `jvm()` と `android {}`。`jvmShared` は Android とデスクトップで共有する JVM の実装を置く中間ソースセットで、S3 へのアクセスと、画面（エントリポイントは `CloudMarksApp()`）とその状態、状態を持つコントローラの組み立て（`createCloudMarksController()`）を置く |
-| `:androidApp` | Android アプリ（`CloudMarksApplication` で、ファイルの場所・暗号化の仕組み・時計・端末の名前の既定・ブラウザで開く仕組みなどを `createCloudMarksController()` に渡して、プロセスに 1 つのコントローラを組み立て、`MainActivity` の `CloudMarksApp()` に渡す。画面を閉じても、コントローラは閉じない） |
-| `:desktopApp` | Windows デスクトップアプリ（`main.kt` で、ファイルの場所・暗号化の仕組み・時計・端末の名前の既定・ほかのプロセスが S3 へ書いた知らせ・ブラウザで開く仕組みを `createCloudMarksController()` に渡してコントローラを組み立て、ウィンドウの `CloudMarksApp()` に渡す。ウィンドウを閉じたらコントローラを閉じる）。Native Messaging のホスト（`HostMain.kt`）と、配布物のビルドもここ |
+| `:androidApp` | Android アプリ（`CloudMarksApplication` で、ファイルの場所・暗号化の仕組み・時計・端末の名前の既定・S3 から読み直すきっかけの知らせ・ブラウザで開く仕組みなどを `createCloudMarksController()` に渡して、プロセスに 1 つのコントローラを組み立て、`MainActivity` の `CloudMarksApp()` に渡す。画面を閉じても、コントローラは閉じない） |
+| `:desktopApp` | Windows デスクトップアプリ（`main.kt` で、ファイルの場所・暗号化の仕組み・時計・端末の名前の既定・S3 から読み直すきっかけの知らせ・ブラウザで開く仕組みを `createCloudMarksController()` に渡してコントローラを組み立て、ウィンドウの `CloudMarksApp()` に渡す。ウィンドウを閉じたらコントローラを閉じる）。Native Messaging のホスト（`HostMain.kt`）と、配布物のビルドもここ |
 
 ## コードの地図
 
@@ -51,7 +51,7 @@ Kotlin Multiplatform / Compose Multiplatform で、Android と Windows Desktop �
 
 | ファイル | 受け持ち |
 |---|---|
-| `desktopApp` の `main.kt` | デスクトップのアプリのエントリポイント。多重起動を防ぎ、コントローラとアプリの更新を組み立て、記録した位置と大きさでウィンドウを開く。検索を開くキーの操作（Ctrl+F）は、ウィンドウで受ける |
+| `desktopApp` の `main.kt` | デスクトップのアプリのエントリポイント。多重起動を防ぎ、コントローラとアプリの更新を組み立て、記録した位置と大きさでウィンドウを開く。検索を開くキーの操作（Ctrl+F）と、ほかのアプリから戻ったことは、ウィンドウで受ける |
 | `desktopApp` の `HostMain.kt` | Native Messaging のホストのエントリポイント。処理は `shared` の `host/` にある |
 | `desktopApp` の `DesktopVersion.kt` | ビルド（`generateVersionProperties`）が書いたリソースから、バージョンを読む |
 | `desktopApp/build.gradle.kts` | 配布物、ホストの起動口とホストを登録する JSON、開発版のホスト、インストーラに入れるファイル、インストーラを作るタスク（下の「開発版のホスト」「配布物のビルド」） |
@@ -70,7 +70,7 @@ Kotlin Multiplatform / Compose Multiplatform で、Android と Windows Desktop �
 |---|---|---|
 | 直下（`to.sava.cloudmarksmultiplatform`） | `jvmShared`・`jvmMain`・`androidMain` | アプリが端末に置くファイルの場所（`AppFiles.kt` と、`DesktopAppFiles.kt`・`AndroidAppFiles.kt`）、配布版か開発版かの見分け（`AppPath.kt`）、デスクトップのウィンドウのタイトル（`DesktopWindowTitle.kt`・`DesktopBuildTime.kt`）、端末の名前の既定（`DesktopDeviceName.kt`・`AndroidDeviceName.kt`）、Android の休止中も進む時計（`ElapsedRealtimeTimeSource.kt`） |
 | `ui/` | `jvmShared`（`actual` は `jvmMain`・`androidMain`） | Compose の画面。入口は `CloudMarksApp.kt`。メインの画面のツリーとリスト、項目の検索の結果（`SearchResultsPane.kt`）と、デスクトップの検索を開くキーの操作（`SearchShortcut.kt`）、設定の画面、以前の状態に戻す画面、ダイアログとメニュー、ドラッグして移すこと、画面の文言（`Messages.kt`）、項目の行に描く favicon（`ItemFavicon.kt`。favicon を返す仕組みを渡す `LocalFaviconSource` もここ）と、favicon が無いときの地球儀のアイコン（`GlobeIcon.kt`）、ほかの端末が最後に開いた項目の行のラベルとフォルダの行の丸（`DeviceMarkViews.kt`）と、端末の色の、テーマごとの背景と文字の組（`DeviceColors.kt`） |
-| `app/` | `jvmShared`・`jvmMain`・`androidMain` | 画面の状態（`AppState.kt`・`WriteState.kt`）と、利用者の操作に応じて設定と S3 の読み書きを進めるコントローラ（`CloudMarksController.kt`。`createCloudMarksController()` が `favicon/` のストアを作って持たせる）。端末ファイルを読み書きするきっかけと順番と、失敗の伝え方は `DeviceFileSync.kt`、その状態は `DevicesState.kt`。端末のファイルに持つ記録（最後に開いた項目、最後に書けた端末ファイル、溜めた削除など）の読み書きもここ。S3 から読み直すきっかけの知らせは、デスクトップが `StorageChangeWatcher.kt`、Android が `ForegroundReturns.kt`・`NetworkAvailability.kt` |
+| `app/` | `jvmShared`・`jvmMain`・`androidMain` | 画面の状態（`AppState.kt`・`WriteState.kt`）と、利用者の操作に応じて設定と S3 の読み書きを進めるコントローラ（`CloudMarksController.kt`。`createCloudMarksController()` が `favicon/` のストアを作って持たせる）。端末ファイルを読み書きするきっかけと順番と、失敗の伝え方は `DeviceFileSync.kt`、その状態は `DevicesState.kt`。端末のファイルに持つ記録（最後に開いた項目、最後に書けた端末ファイル、溜めた削除など）の読み書きもここ。S3 から読み直すきっかけの知らせのうち、前面に戻ったことは `ForegroundReturns.kt`、ネットワークにつながったことは、デスクトップが `WindowsNetworkAvailability.kt`（Windows の API の呼び出しは `WindowsConnectivityLevels.kt`）、Android が `NetworkAvailability.kt`（コールバックの登録から知らせを作るところは、どちらも `CallbackNotifications.kt`）。ほかのプロセスが S3 へ書いたことは、デスクトップだけの `StorageChangeWatcher.kt`。知らせを受けて、利用者の操作を止めずに裏で読み直すのは `CloudMarksController.kt`（`docs/storage-format.md` の「オフラインのとき」） |
 | `browse/` | `jvmShared` | メインの画面で開いているフォルダと選んでいる項目（`BrowseState.kt`）、ツリーの行の並び（`FolderTree.kt`）、項目の検索：照らし合わせと結果（`ItemSearch.kt`）、移すものと移動先、ドラッグを落とす位置（`MoveSubject.kt`・`MoveDrop.kt`）、ほかの端末の目印を出す項目とフォルダ（`DeviceMarks.kt`）。Compose を使わない |
 | `operations/` | `commonMain` | データを変える操作の型（`Operations.kt`）と、ツリーの状態への適用（`ApplyOperations.kt`）。`docs/operations.md` の規則を実装する |
 | `storage/` | `commonMain`・`jvmShared` | マニフェストと項目ファイルの型、JSONL の読み書きと検証、端末ファイルの型・読み書き・検証と端末の色（`DeviceFile.kt`）、キーの組み立て（`StorageKeys.kt`）。gzip の圧縮と展開は `jvmShared` の `StorageGzip.kt` |
@@ -81,7 +81,7 @@ Kotlin Multiplatform / Compose Multiplatform で、Android と Windows Desktop �
 | `favicon/` | `jvmShared`（`actual` は `jvmMain`・`androidMain`） | 項目の URL のオリジンごとの favicon。入口は `FaviconStore.kt`（取得、端末のキャッシュ、状態。画面が受け取る型と、何も取りに行かない `NoFavicons` は `Favicon.kt`）。取り先の順番は `FaviconFetcher.kt`、オリジンへの正規化と、外部の取り先へ渡してよいホストの判定は `FaviconOrigin.kt`、HTML の `<link>` を拾うのは `FaviconLinks.kt`、キャッシュの期限は `FaviconExpiry.kt`、キャッシュのファイルの形は `FaviconCache.kt`。画像を読んで縮めるのは、デスクトップが `Favicon.jvm.kt`、Android が `Favicon.android.kt` |
 | `update/` | `jvmShared`・`jvmMain`・`androidMain` | アプリの更新。確認、署名の検証、ダウンロードと SHA-256 の確認は `jvmShared`（入口は `AppUpdater.kt`）、インストーラへ渡すところはデスクトップ（`DesktopUpdater.kt`・`DesktopUpdateInstaller.kt`）と Android（`AndroidUpdater.kt`・`AndroidUpdateInstaller.kt`） |
 | `host/` | `jvmMain` | Native Messaging のホスト。メッセージの読み書き（`NativeMessageFrame.kt`）、要求の解釈と、`folder` を操作の親・追加先にすること（`HostRequest.kt` の `toOperation`）、処理（`NativeMessagingHost.kt`。マニフェストだけを読むフォルダの一覧と、追加先が無いときは何も書かないこともここ）、応答と、拡張が画面に出す失敗の文、追加先が無いことの判定（`HostResponse.kt`・`HostErrors.kt`）、デスクトップのアプリの起動（`AppLaunch.kt`） |
-| `window/` | `jvmMain` | デスクトップのアプリの多重起動を防ぐこと（`SingleInstance.kt`）と、ウィンドウの位置と大きさの記録（`WindowGeometryFile.kt`・`WindowGeometryState.kt`） |
+| `window/` | `jvmMain` | デスクトップのアプリの多重起動を防ぐこと（`SingleInstance.kt`）、ウィンドウの位置と大きさの記録（`WindowGeometryFile.kt`・`WindowGeometryState.kt`）、ウィンドウがほかのアプリからフォーカスを受け取ったことの見分け（`ReturnFromOtherApp.kt`） |
 | `files/` | `jvmShared`・`jvmMain` | ファイルを原子的に置き換える書き込み、UTF-8 での読み込み、I/O の失敗をログに書く短い文にすること |
 | `logging/` | `jvmShared` | ログのファイル（`FileLog.kt`）。利用者には見せない。認証情報と、項目のタイトルや URL は書かない |
 
@@ -155,7 +155,8 @@ Kotlin Multiplatform / Compose Multiplatform で、Android と Windows Desktop �
 
 - `shared` の `jvmMain` に置く。組み立てて渡すのは `desktopApp` の `main.kt`（ホストは `HostMain.kt`）
 - Windows の API は FFM（`java.lang.foreign`）で呼ぶ（DPAPI の `settings/WindowsDpapiProtector.kt`、レジストリの
-  `browser/WindowsRegistry.kt`、プロセスの起動の `host/AppLaunch.kt`）。`jvmTest` と、デスクトップのアプリとホストは、
+  `browser/WindowsRegistry.kt`、プロセスの起動の `host/AppLaunch.kt`、ネットワークのつながり方の変化の
+  `app/WindowsConnectivityLevels.kt`）。`jvmTest` と、デスクトップのアプリとホストは、
   ネイティブの関数の呼び出しを許して起動する（`shared/build.gradle.kts`・`desktopApp/build.gradle.kts`）
 - Android でも要る処理は `jvmMain` に書かず、`jvmShared` に置く。プラットフォームで違う部分だけを、上の「`shared` のソースセット」の
   2 通りで分ける

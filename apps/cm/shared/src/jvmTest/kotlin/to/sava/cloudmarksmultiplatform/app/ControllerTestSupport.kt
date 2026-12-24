@@ -16,6 +16,7 @@ import to.sava.cloudmarksmultiplatform.favicon.NoFavicons
 import to.sava.cloudmarksmultiplatform.operations.ItemRef
 import to.sava.cloudmarksmultiplatform.remote.FakeObjectStore
 import to.sava.cloudmarksmultiplatform.remote.FakeObjectStore.GetFault
+import to.sava.cloudmarksmultiplatform.remote.FakeObjectStore.PutFault
 import to.sava.cloudmarksmultiplatform.settings.ConnectionSettings
 import to.sava.cloudmarksmultiplatform.settings.FakeSecretProtector
 import to.sava.cloudmarksmultiplatform.settings.SETTINGS
@@ -133,8 +134,11 @@ internal class ControllerFixture(
     /** 接続を作る直前に走らせる。 */
     var onConnect: () -> Unit = {}
 
-    /** コントローラへ渡す、ほかのプロセスが S3 へ書いた知らせ。流すと知らせを出したことになる。 */
-    val storageChanges = MutableSharedFlow<Unit>()
+    /**
+     * コントローラへ渡す、S3 から読み直すきっかけの知らせ。流すと知らせを出したことになる。コントローラが受け取るのを待たずに
+     * `tryEmit` で流せるよう、1 つだけ溜める。
+     */
+    val storageChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     val controller = CloudMarksController(
         appFiles = appFiles,
@@ -201,6 +205,10 @@ internal class ControllerFixture(
         )
         return gate
     }
+
+    /** [store] の、[key] に合う次の PUT を止める。返したものを完了させると進む。 */
+    fun stopNextPut(key: (String) -> Boolean): CompletableDeferred<Unit> =
+        CompletableDeferred<Unit>().also { gate -> store.onNextPut(PutFault.RunBefore { gate.await() }, key) }
 }
 
 /** [ControllerFixture.store] が受けた、マニフェストと項目ファイルへのリクエスト。受けた順。端末ファイルへのものは含めない。 */

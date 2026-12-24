@@ -101,7 +101,8 @@ sourceSets.main {
 compose.desktop {
     application {
         mainClass = "to.sava.cloudmarksmultiplatform.MainKt"
-        // 認証情報の暗号化（DPAPI）とレジストリの読み取り（ブラウザの一覧）をFFMで呼ぶ。`run`と配布物の両方に適用される。
+        // 認証情報の暗号化（DPAPI）、レジストリの読み取り（ブラウザの一覧）、ネットワークのつながり方の変化の受け取りをFFMで呼ぶ。
+        // `run`と配布物の両方に適用される。
         jvmArgs += ENABLE_NATIVE_ACCESS
 
         // Windowsでマウスを載せただけのアクティブ化を働かせるには、JetBrains Runtimeで動かす必要がある。

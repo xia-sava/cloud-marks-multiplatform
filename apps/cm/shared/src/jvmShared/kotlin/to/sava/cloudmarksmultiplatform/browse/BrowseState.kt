@@ -57,8 +57,10 @@ data class BrowseView(val currentFolderId: String, val expandedFolders: Set<Stri
  *
  * @property tree 読んだマニフェストのツリー。まだ読めていなければ null。読み直しに失敗しても、前に読めたものを残す
  * @property readOnly [tree] のマニフェストが、読むだけにするもの（`version` が知っているバージョンより新しい）か
- * @property loading マニフェストを読んでいる最中か
- * @property failure 最後にマニフェストを読んだときの失敗。読めたか、失敗の帯を閉じたら null
+ * @property loading マニフェストを読んでいる最中か。そのあいだは、データを変える操作と読み直しを受け付けず、進み具合の線を出す。
+ * 前に読めたツリーがあるときの、知らせによる読み直し（[to.sava.cloudmarksmultiplatform.app.CloudMarksController]）は裏で行い、これに含めない
+ * @property failure 最後にマニフェストを読んだときの失敗。読めたか、失敗の帯を閉じたら null。知らせによる読み直しが S3 につながらずに
+ * 失敗したときは替えない（[withUnreachableReread]）
  * @property currentFolderId 開いているフォルダ。[tree] が null なら null
  * @property history 戻る先のフォルダ。最後が、直前に開いていたもの
  * @property expandedFolders ツリーで開いているノード
@@ -235,6 +237,17 @@ data class BrowseState(
         (if (tree == null) viewToRestore?.currentFolderId else currentFolderId)?.takeIf { it in next.folders } ?: next.rootId
 
     /**
+     * 知らせによる読み直しで、新しく読んだツリー [next] と一緒に項目を読むフォルダ。開くフォルダ（[folderToOpenIn]）と、検索を開いていれば、
+     * いま読んだ結果（[folderReads]）を持っていて、[next] に引き継げない（[keptReadsFor]）フォルダ。読んだことのあるフォルダの中身が変わっても、
+     * 読み直したツリーに替えたときに検索のための読み込みの最中（[searchLoading]）にならない。まだ読んだ結果の無いフォルダは含めず、
+     * 検索のための読み込み（[foldersToLoadForSearch]）で読む。
+     */
+    fun foldersToRereadIn(next: TreeState): Set<String> {
+        val changedFolders = if (search == null) emptySet() else (folderReads.keys intersect next.folders.keys) - keptReadsFor(next).keys
+        return changedFolders + folderToOpenIn(next)
+    }
+
+    /**
      * マニフェストを読んだ結果を受け取る。
      *
      * 読めたらマニフェストのツリーを替える。開いていたフォルダが新しいツリーに残っていればそのまま開き、消えていればルートフォルダを開く。
@@ -255,14 +268,22 @@ data class BrowseState(
         when (result) {
             is TreeReadResult.Readable -> withTree(result.tree, readOnly = false)
             is TreeReadResult.ReadOnly -> withTree(result.tree, readOnly = true)
-            is TreeReadResult.Failed -> copy(
-                loading = false,
-                failure = result.failure,
-                folderReads = folderReads.mapValues { (_, read) ->
-                    if (read is FolderReadResult.Missing) FolderReadResult.Failed(result.failure) else read
-                },
-            )
+            is TreeReadResult.Failed -> withMissingFoldersFailed(result.failure).copy(loading = false, failure = result.failure)
         }
+
+    /**
+     * 知らせによる読み直しが、S3 につながらずに [unreachable] で失敗したことを受け取る。前に読めたツリーと、失敗の帯（[failure]）は替えない。
+     * 項目ファイルが無かった（[FolderReadResult.Missing]）フォルダは、[withTreeRead] と同じく、その失敗で読めなかったとする。
+     */
+    fun withUnreachableReread(unreachable: SyncFailure.Unreachable): BrowseState = withMissingFoldersFailed(unreachable)
+
+    /** 項目ファイルが無かった（[FolderReadResult.Missing]）フォルダを、マニフェストを読み直せなかった失敗 [failure] で読めなかったとする。 */
+    private fun withMissingFoldersFailed(failure: SyncFailure): BrowseState =
+        copy(
+            folderReads = folderReads.mapValues { (_, read) ->
+                if (read is FolderReadResult.Missing) FolderReadResult.Failed(failure) else read
+            },
+        )
 
     /**
      * 操作を書けたときの、書いたあとのツリー [written] を受け取る。読み書きできるツリーとして替える。
@@ -279,9 +300,9 @@ data class BrowseState(
      * 同じフォルダのもの（項目ファイルは置くたびに新しい ID なので、ID が同じなら中身も同じ）。
      * 読めなかった結果（[FolderReadResult.Failed]）と項目ファイルが無かった結果（[FolderReadResult.Missing]）は引き継がず、読み直せるようにする。
      */
-    private fun keptReadsFor(next: LoadedTree): Map<String, FolderReadResult> {
+    private fun keptReadsFor(next: TreeState): Map<String, FolderReadResult> {
         val currentFolders = tree?.state?.folders.orEmpty()
-        val nextFolders = next.state.folders
+        val nextFolders = next.folders
         return folderReads.filter { (folderId, read) ->
             val current = currentFolders[folderId]
             val upcoming = nextFolders[folderId]
@@ -445,7 +466,7 @@ data class BrowseState(
     private fun withTree(loaded: LoadedTree, readOnly: Boolean): BrowseState {
         val folders = loaded.state.folders
         val current = folderToOpenIn(loaded.state)
-        val reads = keptReadsFor(loaded) + loaded.state.items.mapValues { (_, items) -> FolderReadResult.Loaded(items) } +
+        val reads = keptReadsFor(loaded.state) + loaded.state.items.mapValues { (_, items) -> FolderReadResult.Loaded(items) } +
             loaded.brokenFolders.mapValues { (_, problem) -> FolderReadResult.Broken(problem) }
         val remainingIds = if (current == currentFolderId) {
             (reads[current] as? FolderReadResult.Loaded)?.items.orEmpty().map { it.id }.toSet()

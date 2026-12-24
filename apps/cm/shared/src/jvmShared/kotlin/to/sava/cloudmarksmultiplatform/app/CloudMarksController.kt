@@ -8,6 +8,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -108,6 +109,11 @@ private const val MAX_CONCURRENT_FOLDER_READS = 4
  * フォルダを開いたときはマニフェストを GET せず、読んであるツリーからそのフォルダの項目ファイルだけを読む。
  * 検索を開いているあいだは、項目を読んでいないフォルダの項目ファイルを、読んであるツリーからすべて読む（[loadFolders]）。
  *
+ * マニフェストを読んでいるあいだ（[BrowseState.loading]）は、データを変える操作も読み直しも受け付けない。ただし、前に読めたツリーがあるときの
+ * [storageChanges] の知らせによる読み直しは、利用者の操作を止めずに裏で行い、[BrowseState.loading] にもしない（[rereadOnStorageChange]）。
+ * そのあいだに操作を書き始めるか、マニフェストをほかのきっかけで読み始めたら、知らせによる読み直しを取り消し、結果を状態に入れない。
+ * 取り消した読み直しは、書き終えたあとに 1 回やり直す。
+ *
  * データを変える操作（`docs/operations.md`）は、一度に 1 つだけ書く。書いているあいだは、ほかの操作も読み直しも受け付けない。
  * 書けたら書いたあとのツリーに替え、マニフェストは GET し直さない。
  *
@@ -150,11 +156,10 @@ private const val MAX_CONCURRENT_FOLDER_READS = 4
  *
  * @param connect 設定から S3 への接続を作る。[ioDispatcher] で呼ぶ
  * @param log 利用者への誤りとしては見せない失敗と、古いファイルの削除の結果を書く。認証情報は渡さない
- * @param storageChanges S3 から読み直すきっかけの知らせ（ほかのプロセスが S3 へ書いたこと、Android では画面が前面に戻ったことと、
- * ネットワークにつながったこと）。[start] から集め、知らせを受けるたびに [reload] と同じく読み直し、溜めた削除を書く。
- * ただし、直前の操作の結果は消さない。
- * [reload] が何もしないとき（メインの画面でないとき・読んでいる最中・書いている最中・接続が無いとき）の知らせは捨てる。
- * 知らせを出さない Flow を渡してもよい
+ * @param storageChanges S3 から読み直すきっかけの知らせ（画面が前面に戻ったこと、ネットワークにつながったこと、デスクトップでは
+ * ほかのプロセスが S3 へ書いたこと）。[start] から集め、知らせを受けるたびに読み直し、溜めた削除を書く。直前の操作の結果は消さない。
+ * マニフェストを読んでいる最中と操作を書いている最中に来た知らせは、終わったときの 1 回の読み直しにまとめる。
+ * メインの画面でないときと、接続が無いときの知らせは捨てる。知らせを出さない Flow を渡してもよい
  * @param defaultDeviceName 利用者がこの端末の名前を入れていないときに使う名前。空でない
  * @param browserOpener 項目をブラウザで開く仕組み
  * @param itemSharer 項目をほかのアプリで開く仕組みと、共有する仕組み。持たないプラットフォームでは null
@@ -228,11 +233,20 @@ class CloudMarksController(
     /** いまの S3 への接続。設定を読めていなければ null。 */
     private var active: ActiveConnection? = null
 
-    /**
-     * [storageChanges] を集めて、知らせのたびに読み直す処理（[reread]。直前の操作の結果は消さない）。[start] で走り始め、[close] で取り消す。
-     */
+    /** [storageChanges] を集めて、知らせのたびに読み直す処理（[onStorageChange]）。[start] で走り始め、[close] で取り消す。 */
     private val storageChangeWatching: Job =
-        scope.launch(start = CoroutineStart.LAZY) { storageChanges.collect { reread(clearsWriteOutcome = false) } }
+        scope.launch(start = CoroutineStart.LAZY) { storageChanges.collect { onStorageChange() } }
+
+    /**
+     * 裏で走っている、知らせによる読み直し（[rereadOnStorageChange]）。読んだ結果を状態に入れるまで持つ。走っていなければ、終わったものか null。
+     */
+    private var storageChangeRereading: Job? = null
+
+    /**
+     * マニフェストを読んでいる最中か操作を書いている最中に、[storageChanges] の知らせが来たか、知らせによる読み直しを取り消したか。
+     * 終わったときに 1 回だけ読み直して（[rereadIfStorageChanged]）、false に戻す。
+     */
+    private var storageChangedWhileBusy = false
 
     /**
      * [state] を集めて、変わるたびに、最後に開いた項目のフォルダを、フォルダの読めた項目で見つけたフォルダに替える処理
@@ -523,10 +537,13 @@ class CloudMarksController(
     /**
      * マニフェストを読み直す。開くフォルダ（[BrowseState.folderToOpenIn]）の項目も一緒に読む。読めたら、直前の操作の結果を消す。
      * 読み書きできるツリーとして読めたら、溜めた削除を書く（[flushPendingDeletes]）。
-     * メインの画面でないとき、マニフェストを読んでいる最中、操作を書いている最中、接続が無いときは何もしない。
+     * メインの画面でないとき、マニフェストを読んでいる最中（[AppState.canReload]）、操作を書いている最中、接続が無いときは何もしない。
+     * 知らせによる読み直しが裏で走っていれば、取り消して読み直す。
      */
     fun reload() {
-        reread(clearsWriteOutcome = true)
+        val connection = active ?: return
+        if (!state.value.canReload) return
+        readTree(connection, appliesPendingDeletes = true)
     }
 
     /** 設定の画面を出す。入力は保存済みの設定に戻し、シークレットの欄は空にする。 */
@@ -590,7 +607,7 @@ class CloudMarksController(
         update {
             it.copy(revisions = it.revisions.copy(selection = RevisionSelection.Restoring(loaded)), write = WriteState(writing = true))
         }
-        connection.scope.launch {
+        launchWriting(connection) {
             val result = writePendingDeletes(connection)?.let(::restoreResultOfPendingDeletes)
                 ?: connection.connection.sync.restoreRevision(loaded)
             showRestoreResult(loaded, result)
@@ -923,24 +940,77 @@ class CloudMarksController(
         }
     }
 
+    /** マニフェストを読んでいる最中（知らせによる読み直しを含む）か、操作を書いている最中か。 */
+    private val busy: Boolean
+        get() = state.value.let { it.browse.loading || it.write.writing } || storageChangeRereading?.isActive == true
+
     /**
-     * マニフェストを読み直す（[reload] と [storageChanges] の知らせ）。開くフォルダ（[BrowseState.folderToOpenIn]）の項目も一緒に読む。
-     * 読めて、[clearsWriteOutcome] なら、直前の操作の結果を消す。読み書きできるツリーとして読めたら、溜めた削除を書く。
-     * メインの画面でないとき、マニフェストを読んでいる最中、操作を書いている最中、接続が無いときは何もしない。
+     * [storageChanges] の知らせを受ける。メインの画面でないときと、接続が無いときは捨てる。マニフェストを読んでいる最中か
+     * 操作を書いている最中なら（[busy]）、終わったときに読み直すよう覚え（[rereadIfStorageChanged]）、そうでなければすぐに読み直す
+     * （[rereadOnStorageChange]）。
      */
-    private fun reread(clearsWriteOutcome: Boolean) {
+    private fun onStorageChange() {
         val connection = active ?: return
-        if (!state.value.canReload) return
-        readTree(connection, show = { result -> showTree(result, clearsWriteOutcome) }, appliesPendingDeletes = true)
+        if (state.value.screen != Screen.MAIN) return
+        if (busy) storageChangedWhileBusy = true else rereadOnStorageChange(connection)
+    }
+
+    /**
+     * マニフェストを読み終えたときと操作を書き終えたときに呼ぶ。そのあいだに [storageChanges] の知らせが来たか、知らせによる読み直しを
+     * 取り消していれば（[storageChangedWhileBusy]）、1 回だけ読み直す（[rereadOnStorageChange]）。メインの画面でなければ、読み直さずに捨てる。
+     * まだほかに読んでいるか書いていれば（[busy]）、それが終わるまで待つ。
+     */
+    private fun rereadIfStorageChanged(connection: ActiveConnection) {
+        if (!storageChangedWhileBusy || busy) return
+        storageChangedWhileBusy = false
+        if (state.value.screen == Screen.MAIN) rereadOnStorageChange(connection)
+    }
+
+    /**
+     * [storageChanges] の知らせによる読み直し。マニフェストと、開くフォルダ（[BrowseState.folderToOpenIn]）の項目を読む。直前の操作の結果は消さない。
+     * 読み書きできるツリーとして読めたら、溜めた削除を書く（[finishReading]）。
+     *
+     * 前に読めたツリーがあれば、[BrowseState.loading] にせず、裏で読む。利用者の操作を受け付け続け、進み具合の線も出さない。検索を開いていれば、
+     * 前に読んだフォルダのうち中身の変わったものの項目も一緒に読む（[BrowseState.foldersToRereadIn]）。操作を書き始めるか、
+     * ほかのきっかけで読み始めたら取り消され（[cancelStorageChangeRereading]）、結果を状態に入れない。S3 につながらずに失敗しても、
+     * 失敗の帯は出さない（[showStorageChangeReread]）。前に読めたツリーが無ければ、読み直すボタンと同じに読む（[readTree]）。
+     */
+    private fun rereadOnStorageChange(connection: ActiveConnection) {
+        if (state.value.browse.tree == null) {
+            readTree(connection, show = { showTree(it, clearsWriteOutcome = false) }, appliesPendingDeletes = true)
+            return
+        }
+        storageChangeRereading = connection.scope.launch {
+            val result = connection.connection.sync.read { tree -> state.value.browse.foldersToRereadIn(tree) }
+            // 読み終えてから取り消されていても、結果を状態に入れない
+            ensureActive()
+            storageChangeRereading = null
+            showStorageChangeReread(result)
+            finishReading(connection, result, appliesPendingDeletes = true)
+        }
+    }
+
+    /**
+     * 裏で走っている知らせによる読み直しを取り消し、取り消したものを返す。走っていなければ null。取り消したら、呼んだ側の読み書きが
+     * 終わったあとにやり直すよう覚える（[storageChangedWhileBusy]）。呼んだ側は、返したものが終わるのを待ってから S3 を読み書きする。
+     * 待たないと、取り消した読み直しが、読んだマニフェストをあとからローカルキャッシュに入れることがある。
+     */
+    private fun cancelStorageChangeRereading(): Job? {
+        val rereading = storageChangeRereading?.takeIf { it.isActive } ?: return null
+        storageChangeRereading = null
+        storageChangedWhileBusy = true
+        rereading.cancel()
+        return rereading
     }
 
     /**
      * [read] でマニフェストを読み、開くフォルダ（[BrowseState.folderToOpenIn]。開いているフォルダが残っていればそれ、ツリーがまだ無ければ
      * 復元する記録（[BrowseState.viewToRestore]）のフォルダ、どちらでもなければルートフォルダ）の項目を一緒に読んで、結果を [show] に渡す。
      * マニフェストを読んでいる最中の状態にするのは、呼んだときにする。そのため、読み直すボタンを続けて押しても、2 回は読まない。
-     * マニフェストを読めたら、端末ファイルの読み書きを頼む（[DeviceFileSync.onManifestRead]）。
-     * 読み書きできるツリーを読めたら、古いファイルの削除を走らせるかを確かめ（[deleteStaleFilesOnce]）、[appliesPendingDeletes] なら、
-     * 続けて溜めた削除を書く（[flushPendingDeletes]）。
+     * 知らせによる読み直しが裏で走っていれば取り消し、それが終わってから読む。読み終えたら [finishReading] を呼ぶ。
+     *
+     * [appliesPendingDeletes] なら、最新のマニフェストを読んで溜めた削除まで書くので、始める前に覚えていた知らせ（[storageChangedWhileBusy]）は
+     * これで済む。そうでなければ、読み終えたあとに読み直す（[rereadIfStorageChanged]）。
      *
      * @param read マニフェストを読む
      * @param show 読んだ結果を見せる
@@ -952,15 +1022,29 @@ class CloudMarksController(
         show: (TreeReadResult) -> Unit = ::showTree,
         appliesPendingDeletes: Boolean = false,
     ) {
+        val cancelled = cancelStorageChangeRereading()
+        if (appliesPendingDeletes) storageChangedWhileBusy = false
         updateBrowse { it.startLoading() }
         connection.scope.launch {
+            cancelled?.join()
             val result = read { tree -> setOf(state.value.browse.folderToOpenIn(tree)) }
             show(result)
-            if (result !is TreeReadResult.Failed) deviceFileSync.onManifestRead()
-            if (result !is TreeReadResult.Readable) return@launch
+            finishReading(connection, result, appliesPendingDeletes)
+        }
+    }
+
+    /**
+     * マニフェストを読んだ結果 [result] を状態に入れたあとの処理。マニフェストを読めたら、端末ファイルの読み書きを頼む（[DeviceFileSync.onManifestRead]）。
+     * 読み書きできるツリーを読めたら、古いファイルの削除を走らせるかを確かめ（[deleteStaleFilesOnce]）、[appliesPendingDeletes] なら、
+     * 続けて溜めた削除を書く（[flushPendingDeletes]）。読み書きのあいだに知らせが来ていれば、最後に読み直す（[rereadIfStorageChanged]）。
+     */
+    private suspend fun finishReading(connection: ActiveConnection, result: TreeReadResult, appliesPendingDeletes: Boolean) {
+        if (result !is TreeReadResult.Failed) deviceFileSync.onManifestRead()
+        if (result is TreeReadResult.Readable) {
             deleteStaleFilesOnce(connection)
             if (appliesPendingDeletes) flushPendingDeletes(connection)
         }
+        rereadIfStorageChanged(connection)
     }
 
     /** 起動してから初めて呼んだときだけ、前に古いファイルの削除を終えてから間隔を過ぎていれば、[connection] で裏で走らせる。 */
@@ -1016,7 +1100,7 @@ class CloudMarksController(
         val connection = active ?: return false
         if (!state.value.canWrite) return false
         updateWrite { WriteState(writing = true) }
-        connection.scope.launch {
+        launchWriting(connection) {
             val result = writePendingDeletes(connection)?.takeUnless { it is WriteResult.Success }
                 ?: connection.connection.sync.writeConfirming(operations)
             if (pendsWhenUnreachable != null && isUnreachable(result)) {
@@ -1026,6 +1110,23 @@ class CloudMarksController(
             }
         }
         return true
+    }
+
+    /**
+     * 利用者の操作の書き込み [write] を走らせる。呼ぶ前に、書いている最中の状態にしておく。
+     *
+     * 知らせによる読み直しが裏で走っていれば取り消し、それが終わってから書く。読み直しを取り消したか、書いているあいだに知らせが来ていれば、
+     * 書けたかどうかによらず、書き終えたあとに 1 回読み直す（[rereadIfStorageChanged]）。
+     *
+     * @param write 書いて結果を状態に入れる
+     */
+    private fun launchWriting(connection: ActiveConnection, write: suspend () -> Unit) {
+        val cancelled = cancelStorageChangeRereading()
+        connection.scope.launch {
+            cancelled?.join()
+            write()
+            rereadIfStorageChanged(connection)
+        }
     }
 
     /**
@@ -1211,6 +1312,21 @@ class CloudMarksController(
     }
 
     /**
+     * 裏で走らせた知らせによる読み直しの結果 [result] を、[showTree] と同じく状態に入れる。直前の操作の結果は消さない。
+     * S3 につながらずに失敗したときは、ログにだけ書き、失敗の帯は替えない（[BrowseState.withUnreachableReread]）。
+     */
+    private fun showStorageChangeReread(result: TreeReadResult) {
+        val unreachable = (result as? TreeReadResult.Failed)?.failure as? SyncFailure.Unreachable
+        if (unreachable == null) {
+            showTree(result, clearsWriteOutcome = false)
+            return
+        }
+        log("知らせを受けて読み直そうとして、S3 につながらなかった: $unreachable")
+        updateBrowse { it.withUnreachableReread(unreachable) }
+        loadFolders()
+    }
+
+    /**
      * 開いているフォルダの項目（[BrowseState.folderToLoad]）と、検索を開いていれば、検索のために読む必要があるフォルダの項目
      * （[BrowseState.foldersToLoadForSearch]）を、読んであるツリーから読む。マニフェストは GET しない。読む必要が無ければ何もしない。
      *
@@ -1265,13 +1381,14 @@ class CloudMarksController(
      * [FolderReadResult.Missing]）も一緒に読み、壊れていたことを持ち越す。`404` を返していたフォルダの結果は、読み直したツリーに
      * 引き継がれない（[BrowseState.withTreeRead]）ので、一緒に読む必要がある。
      *
-     * マニフェストを読んでいる最中は、新たに読み直さない。読み直したツリーで、まだ読めていないフォルダは、そのあとに読む（[loadFolders]）。
+     * マニフェストを読んでいる最中（知らせによる読み直しを含む）は、新たに読み直さない。読み直したツリーで、まだ読めていないフォルダは、
+     * そのあとに読む（[loadFolders]）。
      * ツリーのマニフェストの ETag が [tree] から替わっていたときも、替わったツリーで読むので、読み直さない（ETag が同じなら、
      * [BrowseState.withFolderRead] が結果を入れるので、読み直す）。
      */
     private fun rereadAfterMissing(connection: ActiveConnection, tree: LoadedTree, folderId: String) {
         val browse = state.value.browse
-        if (browse.loading || browse.tree?.eTag != tree.eTag) return
+        if (browse.loading || storageChangeRereading?.isActive == true || browse.tree?.eTag != tree.eTag) return
         readTree(connection, read = { foldersToLoad ->
             connection.connection.sync.readAfterMissing(tree, folderId) { reread ->
                 val unreadable = state.value.browse.folderReads
@@ -1526,8 +1643,8 @@ class CloudMarksController(
  * （`SystemClock.elapsedRealtimeNanos()` を基にしたもの）を渡す。`TimeSource.Monotonic`（`System.nanoTime()`）は休止中に止まりうる
  * @param updatedBy 書き込むマニフェストのヘッダーの `updatedBy`。`"desktop"` か `"android"`
  * @param storageChanges S3 から読み直すきっかけの知らせの Flow を作る関数。このコントローラのログに書く関数を受け取る。
- * デスクトップのアプリは、ほかのプロセスが S3 へ書いたことを知らせるファイルの変化を見張る Flow を作り、Android は、画面が前面に戻ったこと
- * （起動して初めて画面を出したときは知らせない）と、既定のネットワークにつながったことを合わせて知らせる Flow を返す
+ * どちらのアプリも、画面が前面に戻ったこと（[ForegroundReturns]。起動して初めて画面を出したときは知らせない）と、ネットワークに
+ * つながったことを合わせて知らせる Flow を返す。デスクトップのアプリは、ほかのプロセスが S3 へ書いたことを知らせるファイルの変化も合わせる
  * @param defaultDeviceName 利用者がこの端末の名前を入れていないときに使う名前。空でない。Android は機種の名前、デスクトップのアプリは
  * コンピューターの名前を渡す
  * @param browserOpener 項目をブラウザで開く仕組みを作る関数。このコントローラのログに書く関数を受け取る

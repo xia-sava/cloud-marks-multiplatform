@@ -451,6 +451,23 @@ class BrowseStateTest {
         assertEquals(A1, after.openFolder(ROOT).openFolder(A1).folderToLoad())
     }
 
+    // 知らせによる読み直しがつながらずに失敗したら、ファイルが無かったフォルダだけを、その失敗で読めなかったとする。出ている失敗の帯は替えない
+    @Test
+    fun unreachableRereadChangesOnlyMissingFolders() {
+        val unreachable = SyncFailure.Unreachable("HTTP 500")
+        val loaded = browseWithTree()
+        val missing = loaded.openFolder(A1).withFolderRead("\"etag-1\"", A1, FolderReadResult.Missing)
+
+        assertEquals(loaded, loaded.withUnreachableReread(unreachable))
+        listOf(null, SyncFailure.Forbidden).forEach { shown ->
+            val before = missing.copy(failure = shown)
+
+            val after = before.withUnreachableReread(unreachable)
+
+            assertEquals(before.copy(folderReads = before.folderReads + (A1 to FolderReadResult.Failed(unreachable))), after, "$shown")
+        }
+    }
+
     // ファイルが無かったあとにマニフェストを読み直せたら、そのフォルダの結果は、読み直したフォルダのツリーと一緒に読んだものに替わる
     @Test
     fun rereadReplacesMissingFolderResult() {

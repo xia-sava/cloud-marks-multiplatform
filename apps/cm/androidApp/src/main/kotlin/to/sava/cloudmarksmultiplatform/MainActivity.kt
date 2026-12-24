@@ -23,7 +23,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        (application as CloudMarksApplication).foregroundReturns.onActivityStart()
+        (application as CloudMarksApplication).foregroundReturns.onForeground()
     }
 
     /**

@@ -2,7 +2,9 @@ package to.sava.cloudmarksmultiplatform.app
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -18,6 +20,7 @@ import to.sava.cloudmarksmultiplatform.remote.UNREACHABLE_DETAIL
 import to.sava.cloudmarksmultiplatform.settings.SETTINGS
 import to.sava.cloudmarksmultiplatform.settings.SettingsForm
 import to.sava.cloudmarksmultiplatform.storage.Item
+import to.sava.cloudmarksmultiplatform.storage.Manifest
 import to.sava.cloudmarksmultiplatform.storage.ManifestDecodeResult
 import to.sava.cloudmarksmultiplatform.storage.decodeManifestGzip
 import to.sava.cloudmarksmultiplatform.storage.encodeManifestGzip
@@ -569,6 +572,39 @@ class CloudMarksControllerRevisionTest {
         assertEquals(Screen.MAIN, fixture.state.screen)
         assertEquals(WriteOutcome.Restored(T1), fixture.state.write.outcome)
         assertEquals(1, fixture.manifestPuts)
+    }
+
+    // 知らせによる読み直しのあいだも、以前の状態に戻す画面を開いて戻せる。戻し始めたら読み直しを取り消し、先に読んだマニフェストのツリーは
+    // 状態に入れない
+    @Test
+    fun restoringCancelsStorageChangeReread() = runTest {
+        val fixture = started()
+        val changedFileId = fileId(60)
+        fixture.store.serverTime = T3
+        fixture.store.replaceItemsAsOtherWriter(ROOT_ID, changedFileId, listOf(item(9)))
+        val cancelledManifest = fixture.store.storedManifest()
+        val gate = fixture.stopNextGet { it == fixture.itemsKey(ROOT_ID, changedFileId) }
+        fixture.storageChanges.emit(Unit)
+        runCurrent()
+        confirm(fixture)
+        assertEquals(emptyList(), fixture.events)
+        val seenManifests = mutableListOf<Manifest?>()
+        backgroundScope.launch(Dispatchers.Unconfined) {
+            fixture.controller.state.collect { seenManifests += it.browse.tree?.manifest }
+        }
+
+        fixture.controller.restoreSelectedRevision()
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+
+        assertEquals(listOf(CANCELLED), fixture.events)
+        assertFalse(cancelledManifest in seenManifests)
+        assertEquals(Screen.MAIN, fixture.state.screen)
+        assertEquals(WriteOutcome.Restored(T1), fixture.state.write.outcome)
+        assertEquals(fixture.store.storedManifest(), fixture.state.browse.tree?.manifest)
+        assertEquals(ROOT_ITEMS, fixture.storedItems(ROOT_ID))
+        assertEquals(FolderReadResult.Loaded(ROOT_ITEMS), fixture.state.browse.currentItems)
     }
 
     // 戻せなければ（この時点のデータの一部が残っていない・権限が無い）、以前の状態に戻す画面に残って選んでいない状態にし、そのことを伝える。
