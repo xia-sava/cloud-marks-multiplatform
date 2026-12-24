@@ -150,6 +150,19 @@ class FakeObjectStoreTest {
         assertEquals(emptySet(), store.keys)
     }
 
+    // DELETE：先に走らせる処理を差し込めて、その処理のあとでふつうに消す
+    @Test
+    fun deleteRunsInjectedActionBeforeRemoving() = runTest {
+        val store = FakeObjectStore().apply { overwrite(key, body) }
+        var keysBeforeRemoval = emptySet<String>()
+        store.onNextDelete(FakeObjectStore.DeleteFault.RunBefore { keysBeforeRemoval = store.keys })
+
+        assertEquals(DeleteObjectResult.Success, store.delete(key))
+
+        assertEquals(setOf(key), keysBeforeRemoval)
+        assertEquals(emptySet(), store.keys)
+    }
+
     private fun listedVersions(result: ListVersionsResult): List<ListedVersion> =
         assertIs<ListVersionsResult.Listed>(result).versions
 

@@ -46,7 +46,6 @@ import to.sava.cloudmarksmultiplatform.sync.storedDeviceFile
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -106,11 +105,8 @@ class CloudMarksControllerDevicesTest {
     private val clock = TestClock(FixedClock.now())
 
     /** マニフェストと保存済みの設定を置き、[arrange] のあとに起動したフィクスチャ。 */
-    private fun TestScope.started(
-        deletesDeviceFiles: Boolean = true,
-        arrange: (ControllerFixture) -> Unit = {},
-    ): ControllerFixture {
-        val fixture = ControllerFixture(this, temporaryFolder, deletesDeviceFiles = deletesDeviceFiles, clock = clock)
+    private fun TestScope.started(arrange: (ControllerFixture) -> Unit = {}): ControllerFixture {
+        val fixture = ControllerFixture(this, temporaryFolder, clock = clock)
         fixture.store.seed()
         fixture.storeSettings()
         arrange(fixture)
@@ -120,11 +116,8 @@ class CloudMarksControllerDevicesTest {
     }
 
     /** この端末の ID と色を決めてあり、ほかの端末の端末ファイルを置いて起動したフィクスチャ。 */
-    private fun TestScope.startedWithOthers(
-        deletesDeviceFiles: Boolean = true,
-        arrange: (ControllerFixture) -> Unit = {},
-    ): ControllerFixture =
-        started(deletesDeviceFiles) { fixture ->
+    private fun TestScope.startedWithOthers(arrange: (ControllerFixture) -> Unit = {}): ControllerFixture =
+        started { fixture ->
             fixture.placeDeviceSettings(DECIDED)
             OTHERS.forEach { fixture.store.placeDeviceFile(it.id, it.file) }
             arrange(fixture)
@@ -560,19 +553,16 @@ class CloudMarksControllerDevicesTest {
         assertEquals(listOf(TABLET), fixture.state.devices.others.map { it.id })
     }
 
-    // 消せないプラットフォームでは、頼まれても消さない。一覧に無い端末（この端末自身を含む）も消さない
+    // 一覧に無い端末（この端末自身を含む）は、頼まれても消さない
     @Test
-    fun deletionIsRefusedWhenNotAllowed() = runTest {
-        val notAllowed = startedWithOthers(deletesDeviceFiles = false)
-        notAllowed.controller.deleteDevice(PHONE)
-        runCurrent()
-        assertFalse(notAllowed.state.devices.canDelete)
-        assertEquals(PHONE_FILE, notAllowed.store.storedDeviceFile(PHONE))
+    fun deviceOutsideListIsNotDeleted() = runTest {
+        val fixture = startedWithOthers()
 
-        val allowed = startedWithOthers()
-        allowed.controller.deleteDevice(deviceId(1))
+        fixture.controller.deleteDevice(deviceId(1))
         runCurrent()
-        assertEquals(DECIDED_FILE, allowed.store.storedDeviceFile(deviceId(1)))
+
+        assertEquals(DECIDED_FILE, fixture.store.storedDeviceFile(deviceId(1)))
+        assertEquals(OTHERS, fixture.state.devices.others)
     }
 
     // この端末の端末ファイルをほかの端末が消しても、読み直しただけでは書かず、項目を開いたら、同じ端末の ID でまた書く

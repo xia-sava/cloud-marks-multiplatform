@@ -117,13 +117,13 @@ internal class DeviceFileSync(
     }
 
     /**
-     * ほかの端末 [deviceId] の端末ファイルを消す。消せたら、すぐに [DevicesState.others] から除く。消せないプラットフォーム、
-     * [DevicesState.others] に無い端末、消している最中の端末では、何もしない。
+     * ほかの端末 [deviceId] の端末ファイルを消す。消せたら、すぐに [DevicesState.others] から除く。
+     * [DevicesState.others] に無い端末と、消している最中の端末では、何もしない。
      */
     fun delete(deviceId: String) {
         val current = session ?: return
         val devices = state.value.devices
-        if (!devices.canDelete || deviceId in devices.deleting || devices.others.none { it.id == deviceId }) return
+        if (deviceId in devices.deleting || devices.others.none { it.id == deviceId }) return
         updateDevices { it.copy(deleting = it.deleting + deviceId, deleteFailure = null) }
         current.scope.launch {
             current.othersAccessing.withLock {

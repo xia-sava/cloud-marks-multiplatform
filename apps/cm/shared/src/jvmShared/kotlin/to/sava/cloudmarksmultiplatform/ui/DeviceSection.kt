@@ -49,8 +49,7 @@ internal class DeviceActions(
  * （[DeviceColorField]）、ほかの端末の一覧（[OTHER_DEVICES_TITLE]。無ければ [NO_OTHER_DEVICES_NOTICE]）を、呼んだ側の並びにそのまま足す。
  * 名前と色は、保存の操作を要せずに反映する。
  *
- * ほかの端末を消せるなら（[DevicesState.canDelete]）、一覧の行に削除のボタンを出し、押したら確かめてから消す。
- * 消せなければ、そのことを一覧の下に誤りの色で出す。
+ * ほかの端末の一覧の行に削除のボタンを出し、押したら確かめてから消す。消せなければ、そのことを一覧の下に誤りの色で出す。
  */
 @Composable
 internal fun DeviceSection(devices: DevicesState, actions: DeviceActions) {
@@ -69,7 +68,7 @@ internal fun DeviceSection(devices: DevicesState, actions: DeviceActions) {
     devices.others.forEach { device ->
         OtherDeviceRow(
             device = device,
-            onDelete = { confirming = device }.takeIf { devices.canDelete },
+            onDelete = { confirming = device },
             deleting = device.id in devices.deleting,
         )
     }
@@ -157,11 +156,11 @@ private fun DeviceColorField(color: DeviceColor?, onChange: (DeviceColor) -> Uni
 /**
  * ほかの端末の一覧の、端末 [device] の行。色の丸と名前、その下に最後に開いた日時（[lastOpenedAtLine]。無ければ出さない）、右端に削除のボタン。
  *
- * @param onDelete 削除のボタンを押したとき。消せないプラットフォームでは null で、ボタンを出さない
+ * @param onDelete 削除のボタンを押したとき
  * @param deleting 消している最中か。そうなら、削除のボタンを押せない
  */
 @Composable
-private fun OtherDeviceRow(device: OtherDevice, onDelete: (() -> Unit)?, deleting: Boolean) {
+private fun OtherDeviceRow(device: OtherDevice, onDelete: () -> Unit, deleting: Boolean) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -178,14 +177,12 @@ private fun OtherDeviceRow(device: OtherDevice, onDelete: (() -> Unit)?, deletin
                 )
             }
         }
-        onDelete?.let { delete ->
-            TextButton(
-                onClick = delete,
-                enabled = !deleting,
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            ) {
-                Text(DELETE_LABEL)
-            }
+        TextButton(
+            onClick = onDelete,
+            enabled = !deleting,
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        ) {
+            Text(DELETE_LABEL)
         }
     }
 }

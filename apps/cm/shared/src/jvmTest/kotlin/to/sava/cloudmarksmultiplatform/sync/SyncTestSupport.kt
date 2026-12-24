@@ -86,9 +86,10 @@ internal class RecordingSyncCache(private val delegate: SyncCache = InMemorySync
  * 偽のストレージ、メモリ上のキャッシュ、時計と、それらを使う [StorageSync]。
  *
  * 待ちは記録して [onWait] を走らせるだけで、時間を使わない。
+ *
+ * @param store 偽のストレージ。ほかのフィクスチャのものを渡すと、同じ接続先を使う別の端末として振る舞う
  */
-internal class SyncFixture {
-    val store = FakeObjectStore()
+internal class SyncFixture(val store: FakeObjectStore = FakeObjectStore()) {
     val cache = RecordingSyncCache()
     val timeSource = TestTimeSource()
     val waits = mutableListOf<Duration>()

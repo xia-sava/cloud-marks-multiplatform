@@ -326,6 +326,45 @@ class StaleFileDeleteTest {
         assertEquals(listOf(first, second, third, fourth), fixture.deleteRequests().map { it.key })
     }
 
+    // 2 つの端末が同時に消しても、どちらも成功する。一覧を読んだあとにほかの端末が消し終えたキーの削除も、消せたとする。
+    // 参照されているファイルと、猶予の中のファイルは、どちらの端末も消さない
+    @Test
+    fun simultaneousDeletionsBothSucceed() = runTest {
+        val fixture = SyncFixture()
+        val other = SyncFixture(fixture.store)
+        val referenced = fixture.seedReferenced(LONG_AGO)
+        val withinGrace = fixture.putFile(FOLDER_B, fileId(9), 1.hours)
+        val stale = (21..23).map { fixture.putFile(FOLDER_B, fileId(it), LONG_AGO) }
+        var otherResult: DeleteStaleFilesResult? = null
+        // 1 つ目を消したあと、2 つ目を消す前に、ほかの端末が残りを消し終える
+        fixture.store.onNextDelete(DeleteFault.RunBefore { otherResult = other.sync.deleteStaleFiles() }) { it == stale[1] }
+
+        val result = fixture.sync.deleteStaleFiles()
+
+        assertEquals(success(deleted = 2, withinGrace = 1), otherResult)
+        assertEquals(success(deleted = 3, withinGrace = 1), result)
+        assertEquals((referenced + withinGrace + fixture.manifestKey).toSet(), fixture.store.keys)
+    }
+
+    // マニフェストを読んでから一覧を読むまでのあいだにほかの端末が書いても、新しく置かれた項目ファイルは猶予の中なので消さず、
+    // 替わる前の項目ファイルは、読んだマニフェストが参照しているので消さない。替わる前のものは、次の削除で消す
+    @Test
+    fun keepsFilesWrittenByAnotherDeviceDuringDeletion() = runTest {
+        val fixture = SyncFixture()
+        fixture.seedReferenced(LONG_AGO)
+        val oldFile = fixture.itemsFileKey(FOLDER_A, A_FILE_ID)
+        val newFile = fixture.itemsFileKey(FOLDER_A, fileId(9))
+        fixture.store.onNextList(ListFault.RunBefore { fixture.store.replaceItemsAsOtherWriter(FOLDER_A, fileId(9), listOf(item(9))) })
+
+        assertEquals(success(withinGrace = 1), fixture.sync.deleteStaleFiles())
+        assertTrue(fixture.exists(oldFile))
+        assertTrue(fixture.exists(newFile))
+
+        assertEquals(success(deleted = 1), fixture.sync.deleteStaleFiles())
+        assertTrue(!fixture.exists(oldFile))
+        assertTrue(fixture.exists(newFile))
+    }
+
     // 失敗が無ければ、最後の失敗の説明は無い
     @Test
     fun hasNoLastFailureWhenEveryDeleteSucceeds() = runTest {

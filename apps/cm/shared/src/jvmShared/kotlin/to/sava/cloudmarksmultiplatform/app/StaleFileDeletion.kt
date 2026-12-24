@@ -51,7 +51,7 @@ internal class StaleFileDeletion(
 ) {
     /**
      * 接続先 [settings] で前に削除を終えてから間隔を過ぎていれば、[sync] で古いファイルを消し、結果をログに書く。
-     * 最後まで進め、消せなかったファイルも無ければ、その時刻を記録する。
+     * 最後まで進め、消せなかったファイルも無ければ、その時刻を記録する。途中で終わったときは記録しないので、残ったファイルは次の起動で消す。
      */
     suspend fun runIfDue(settings: ConnectionSettings, sync: StorageSync) {
         val record = lastStaleFileDeletionFile(stateDirectory, settings.bucket, settings.prefix)

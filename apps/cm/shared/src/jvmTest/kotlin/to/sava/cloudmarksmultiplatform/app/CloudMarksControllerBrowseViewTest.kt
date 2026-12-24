@@ -126,7 +126,7 @@ class CloudMarksControllerBrowseViewTest {
     // フォルダを開く・ノードを開閉する・戻ると、開いているフォルダとツリーで開いているノードの組を記録のファイルに書く
     @Test
     fun changesAreRecorded() = runTest {
-        val fixture = started()
+        val fixture = started { it.recordStaleFileDeletion() }
 
         fixture.controller.openFolder(FOLDER_A1)
         runCurrent()

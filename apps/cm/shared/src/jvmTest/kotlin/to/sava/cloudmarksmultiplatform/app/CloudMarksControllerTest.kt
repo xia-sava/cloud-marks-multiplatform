@@ -149,8 +149,6 @@ class CloudMarksControllerTest {
             timeSource = TestTimeSource(),
             updatedBy = "desktop",
             storageChanges = { emptyFlow() },
-            deletesStaleFiles = false,
-            deletesDeviceFiles = false,
             defaultDeviceName = DEFAULT_DEVICE_NAME,
             browserOpener = { FakeBrowserOpener() },
             itemSharer = null,
@@ -184,8 +182,6 @@ class CloudMarksControllerTest {
             timeSource = TestTimeSource(),
             updatedBy = "desktop",
             storageChanges = { emptyFlow() },
-            deletesStaleFiles = false,
-            deletesDeviceFiles = false,
             defaultDeviceName = DEFAULT_DEVICE_NAME,
             browserOpener = { FakeBrowserOpener() },
             itemSharer = null,
@@ -532,8 +528,9 @@ class CloudMarksControllerTest {
             val fixture = ControllerFixture(this, temporaryFolder).apply {
                 store.seed()
                 storeSettings()
+                recordStaleFileDeletion()
             }
-            val previousCache = connectionCacheDirectory(fixture.appFiles.cacheDirectory, SETTINGS.bucket, SETTINGS.prefix)
+            val previousCache =connectionCacheDirectory(fixture.appFiles.cacheDirectory, SETTINGS.bucket, SETTINGS.prefix)
             Files.createDirectories(previousCache.resolve("items"))
             Files.write(previousCache.resolve("manifest"), byteArrayOf(1))
             Files.write(previousCache.resolve("items").resolve("a".repeat(64)), byteArrayOf(2))
@@ -787,6 +784,7 @@ class CloudMarksControllerTest {
         val fixture = ControllerFixture(this, temporaryFolder).apply {
             store.seed()
             storeSettings()
+            recordStaleFileDeletion()
         }
         Files.writeString(fixture.appFiles.deviceSettingsFile, "not json")
 

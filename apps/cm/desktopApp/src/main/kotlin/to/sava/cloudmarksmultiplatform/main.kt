@@ -62,8 +62,6 @@ fun main() {
         timeSource = TimeSource.Monotonic,
         updatedBy = UPDATED_BY,
         storageChanges = { log -> watchStorageChanges(appFiles, log) },
-        deletesStaleFiles = true,
-        deletesDeviceFiles = true,
         defaultDeviceName = desktopDeviceName(),
         browserOpener = { log -> desktopBrowserOpener(appFiles, distributed, log) },
         itemSharer = null,

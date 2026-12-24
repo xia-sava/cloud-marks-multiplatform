@@ -83,7 +83,6 @@ private const val EDGE_INSET = 2f
  * @param browserOpener コントローラが項目をブラウザで開く仕組み。既定では、まとめて開けるプラットフォームとして振る舞う
  * @param itemSharer コントローラが項目をほかのアプリで開く仕組みと共有する仕組み。既定の null では、持たないプラットフォームとして振る舞う
  * @param favicons コントローラが項目の favicon を返す仕組み。既定は、何も取りに行かない [NoFavicons]
- * @param deletesDeviceFiles コントローラが、ほかの端末の端末ファイルを消せるか
  * @param touchScreen 画面を、タッチの画面の振る舞い（[LocalTouchScreen]）で動かすか。偽なら、プラットフォームの値（デスクトップの振る舞い）のまま
  * 動かす
  * @param containerSize 窓の大きさ（[SizedWindow]）。値を替えると、端末を回したときと同じく、描く範囲と窓の幅の区分が替わる。
@@ -100,7 +99,6 @@ internal fun runCloudMarksScreenTest(
     browserOpener: FakeBrowserOpener = FakeBrowserOpener(),
     itemSharer: FakeItemSharer? = null,
     favicons: FaviconSource = NoFavicons,
-    deletesDeviceFiles: Boolean = false,
     touchScreen: Boolean = false,
     containerSize: State<IntSize>? = null,
     updater: AppUpdater? = null,
@@ -117,7 +115,6 @@ internal fun runCloudMarksScreenTest(
                 scope,
                 dispatcher,
                 temporaryFolder,
-                deletesDeviceFiles = deletesDeviceFiles,
                 browserOpener = browserOpener,
                 itemSharer = itemSharer,
                 favicons = favicons,

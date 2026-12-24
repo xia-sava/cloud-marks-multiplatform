@@ -108,7 +108,8 @@ class StorageSync(
         OperationWriter(store, cache, reader, operations, updatedBy, clock, timeSource, wait).write()
 
     /**
-     * マニフェストから参照されなくなった項目ファイルを消す（古いファイルの削除）。デスクトップのアプリだけが呼ぶ。1 日に 1 回程度。
+     * マニフェストから参照されなくなった項目ファイルを消す（古いファイルの削除）。アプリ（Android とデスクトップ）だけが、
+     * それぞれの端末で 1 日に 1 回程度呼ぶ。複数の端末が同時に呼んでもよい（ほかの端末が既に消したキーも、消せたとする）。
      *
      * マニフェストはローカルキャッシュを使わずに GET する。`200` で検証に通り、`version` が知っているバージョン以下のときだけ続け、
      * それ以外（[SyncFailure.ReadOnly]・[SyncFailure.UpdateRequired]・[SyncFailure.ManifestCorrupt]・

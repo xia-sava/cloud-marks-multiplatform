@@ -113,13 +113,16 @@ class FakeObjectStore(override val prefix: String = "cm/data") : ObjectStore {
         class RunBefore(val action: suspend () -> Unit) : ListFault
     }
 
-    /** DELETE に差し込む事象。消さずに返す。 */
+    /** DELETE に差し込む事象。 */
     sealed interface DeleteFault {
-        /** `403` が返ったとして返す。 */
+        /** 消さずに、`403` が返ったとして返す。 */
         data object Forbidden : DeleteFault
 
-        /** `5xx` が返ったとして、結果が不明として返す。 */
+        /** 消さずに、`5xx` が返ったとして、結果が不明として返す。 */
         data object ServerError : DeleteFault
+
+        /** 先に [action] を走らせてから、ふつうに扱う。 */
+        class RunBefore(val action: suspend () -> Unit) : DeleteFault
     }
 
     private class PendingFault<F>(val matches: (String) -> Boolean, val fault: F)
@@ -354,15 +357,15 @@ class FakeObjectStore(override val prefix: String = "cm/data") : ObjectStore {
     override suspend fun delete(key: String): DeleteObjectResult {
         receivedRequests += Request.Delete(key)
         if (unreachable) return DeleteObjectResult.Unknown(UNREACHABLE_DETAIL)
-        return when (takeFault(deleteFaults, key)) {
-            DeleteFault.Forbidden -> DeleteObjectResult.Forbidden
-            DeleteFault.ServerError -> DeleteObjectResult.Unknown("HTTP 500")
-            null -> {
-                objects.remove(key)
-                addDeleteMarker(key)
-                DeleteObjectResult.Success
-            }
+        when (val fault = takeFault(deleteFaults, key)) {
+            DeleteFault.Forbidden -> return DeleteObjectResult.Forbidden
+            DeleteFault.ServerError -> return DeleteObjectResult.Unknown("HTTP 500")
+            is DeleteFault.RunBefore -> fault.action()
+            null -> Unit
         }
+        objects.remove(key)
+        addDeleteMarker(key)
+        return DeleteObjectResult.Success
     }
 
     /** S3 と同じく、条件を確かめて書く。 */

@@ -8,7 +8,7 @@ Kotlin Multiplatform / Compose Multiplatform で、Android と Windows Desktop �
 |---|---|
 | `:shared` | 両方で使うコード。ターゲットは `jvm()` と `android {}`。`jvmShared` は Android とデスクトップで共有する JVM の実装を置く中間ソースセットで、S3 へのアクセスと、画面（エントリポイントは `CloudMarksApp()`）とその状態、状態を持つコントローラの組み立て（`createCloudMarksController()`）を置く |
 | `:androidApp` | Android アプリ（`CloudMarksApplication` で、ファイルの場所・暗号化の仕組み・時計・端末の名前の既定・ブラウザで開く仕組みなどを `createCloudMarksController()` に渡して、プロセスに 1 つのコントローラを組み立て、`MainActivity` の `CloudMarksApp()` に渡す。画面を閉じても、コントローラは閉じない） |
-| `:desktopApp` | Windows デスクトップアプリ（`main.kt` で、ファイルの場所・暗号化の仕組み・時計・古いファイルの削除を行うこと・ほかの端末の端末ファイルを消せること・端末の名前の既定・ほかのプロセスが S3 へ書いた知らせ・ブラウザで開く仕組みを `createCloudMarksController()` に渡してコントローラを組み立て、ウィンドウの `CloudMarksApp()` に渡す。ウィンドウを閉じたらコントローラを閉じる）。Native Messaging のホスト（`HostMain.kt`）と、配布物のビルドもここ |
+| `:desktopApp` | Windows デスクトップアプリ（`main.kt` で、ファイルの場所・暗号化の仕組み・時計・端末の名前の既定・ほかのプロセスが S3 へ書いた知らせ・ブラウザで開く仕組みを `createCloudMarksController()` に渡してコントローラを組み立て、ウィンドウの `CloudMarksApp()` に渡す。ウィンドウを閉じたらコントローラを閉じる）。Native Messaging のホスト（`HostMain.kt`）と、配布物のビルドもここ |
 
 ## コードの地図
 
@@ -123,7 +123,8 @@ Kotlin Multiplatform / Compose Multiplatform で、Android と Windows Desktop �
   1 つの変更で直す（`contracts/storage/README.md`）
 - 形式の読み書きと検証は `storage/`、S3 への個々の要求は `remote/`（HTTP の状態から結果への対応は `S3Results.kt`）、
   書き込みの手順・ローカルキャッシュ・以前の状態に戻すこと・古いファイルの削除・端末ファイルの読み書きと削除は `sync/`
-- ホストも同じ `sync/` を通して書く。変えると、アプリとホストの両方の振る舞いが変わる。端末ファイルは、アプリだけが読み書きする
+- ホストも同じ `sync/` を通して書く。変えると、アプリとホストの両方の振る舞いが変わる。古いファイルの削除と、端末ファイルの読み書きと削除は、
+  アプリだけが行う
 - 失敗の扱いと一覧の読み方は、ルートの `AGENTS.md` の「扱いの注意」に従う
 - テストは `jvmTest` の `remote/`・`sync/`・`storage/` と、`commonTest` の `storage/`。S3 の代わりに `remote/FakeObjectStore.kt` を使う。
   実際の S3 で確かめる `S3ObjectStoreIntegrationTest.kt` は、ファイルの先頭に挙げた環境変数があるときだけ走る

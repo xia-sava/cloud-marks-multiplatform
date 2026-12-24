@@ -126,8 +126,8 @@ private const val MAX_CONCURRENT_FOLDER_READS = 4
  * その画面を離れることも受け付けない。戻す前には溜めた削除を書き、書けなければ戻さない。戻せたらメインの画面へ移り、
  * 戻したあとのツリーに替える（マニフェストは GET し直さない）。
  *
- * [deletesStaleFiles] なら、起動して初めてツリーを読めたときに、前に古いファイルの削除を終えてから間隔を過ぎていれば、
- * 裏で古いファイルの削除を走らせる。結果はログにだけ書く。
+ * 起動して初めてツリーを読めたときに、前に古いファイルの削除を終えてから間隔を過ぎていれば、裏で古いファイルの削除を走らせる。
+ * 結果はログにだけ書く。
  *
  * 項目をブラウザで開くこと、ほかのアプリで開くこと、共有することは、データを変えないので、書いている最中も、読むだけのツリーでも受け付ける。
  * 項目を 1 つだけ開けたら（既定のブラウザ・選んだブラウザ・ほかのアプリで）、その項目と、その項目が入っているフォルダと、開いた日時を、
@@ -155,8 +155,6 @@ private const val MAX_CONCURRENT_FOLDER_READS = 4
  * ただし、直前の操作の結果は消さない。
  * [reload] が何もしないとき（メインの画面でないとき・読んでいる最中・書いている最中・接続が無いとき）の知らせは捨てる。
  * 知らせを出さない Flow を渡してもよい
- * @param deletesStaleFiles 古いファイルの削除を行うか。デスクトップのアプリだけが行う
- * @param deletesDeviceFiles 利用者が、ほかの端末の端末ファイルを消せるか。デスクトップのアプリだけが消せる
  * @param defaultDeviceName 利用者がこの端末の名前を入れていないときに使う名前。空でない
  * @param browserOpener 項目をブラウザで開く仕組み
  * @param itemSharer 項目をほかのアプリで開く仕組みと、共有する仕組み。持たないプラットフォームでは null
@@ -173,8 +171,6 @@ class CloudMarksController(
     private val log: (String) -> Unit,
     private val scope: CoroutineScope,
     private val storageChanges: Flow<Unit>,
-    deletesStaleFiles: Boolean,
-    deletesDeviceFiles: Boolean,
     defaultDeviceName: String,
     private val browserOpener: BrowserOpener,
     private val itemSharer: ItemSharer?,
@@ -203,9 +199,8 @@ class CloudMarksController(
     /** 読んであるツリーからフォルダの項目を読むことを、同時に [MAX_CONCURRENT_FOLDER_READS] 本までにする（[loadFolders]）。 */
     private val folderReading = Semaphore(MAX_CONCURRENT_FOLDER_READS)
 
-    /** 古いファイルの削除。行わないなら null。 */
-    private val staleFileDeletion: StaleFileDeletion? =
-        if (deletesStaleFiles) StaleFileDeletion(appFiles.stateDirectory, clock, log, ioDispatcher) else null
+    /** 古いファイルの削除。 */
+    private val staleFileDeletion = StaleFileDeletion(stateDirectory, clock, log, ioDispatcher)
 
     /** 起動してから、古いファイルの削除を走らせるかを確かめたか。初めてツリーを読めたときに確かめる。 */
     private var staleFilesChecked = false
@@ -217,7 +212,7 @@ class CloudMarksController(
         AppState(
             opensMultipleItems = browserOpener.opensMultipleItems,
             sharesItems = itemSharer != null,
-            devices = DevicesState(defaultName = defaultDeviceName, canDelete = deletesDeviceFiles),
+            devices = DevicesState(defaultName = defaultDeviceName),
         ),
     )
 
@@ -968,15 +963,11 @@ class CloudMarksController(
         }
     }
 
-    /**
-     * 起動してから初めて呼んだときだけ、前に古いファイルの削除を終えてから間隔を過ぎていれば、[connection] で裏で走らせる。
-     * 古いファイルの削除を行わないなら何もしない。
-     */
+    /** 起動してから初めて呼んだときだけ、前に古いファイルの削除を終えてから間隔を過ぎていれば、[connection] で裏で走らせる。 */
     private fun deleteStaleFilesOnce(connection: ActiveConnection) {
-        val deletion = staleFileDeletion ?: return
         if (staleFilesChecked) return
         staleFilesChecked = true
-        connection.scope.launch { deletion.runIfDue(connection.settings, connection.connection.sync) }
+        connection.scope.launch { staleFileDeletion.runIfDue(connection.settings, connection.connection.sync) }
     }
 
     /** 開いているフォルダの項目 [itemId] と、そのフォルダの組。フォルダを開いていなければ null。 */
@@ -1523,8 +1514,8 @@ class CloudMarksController(
 
 /**
  * [CloudMarksController] を組み立てる。Android とデスクトップのエントリポイントが、プラットフォームごとに違うもの（ファイルの場所、
- * 認証情報を暗号化する仕組み、時計、マニフェストの `updatedBy`、S3 から読み直すきっかけの知らせ、古いファイルの削除を行うか、
- * ほかの端末の端末ファイルを消せるか、端末の名前の既定、項目をブラウザで開く仕組み、項目をほかのアプリで開く仕組みと共有する仕組み）を渡して呼ぶ。ログは [AppFiles.logDirectory] のファイルに書く。
+ * 認証情報を暗号化する仕組み、時計、マニフェストの `updatedBy`、S3 から読み直すきっかけの知らせ、端末の名前の既定、
+ * 項目をブラウザで開く仕組み、項目をほかのアプリで開く仕組みと共有する仕組み）を渡して呼ぶ。ログは [AppFiles.logDirectory] のファイルに書く。
  * 項目の favicon を取って [AppFiles.cacheDirectory] の下にキャッシュする仕組み（[createFaviconStore]）も、ここで作って [scope] で動かす。
  *
  * 呼んだ側が、作ったコントローラを [CloudMarksController.start] で動かし始め、使い終えたら [CloudMarksController.close] で閉じる。
@@ -1537,8 +1528,6 @@ class CloudMarksController(
  * @param storageChanges S3 から読み直すきっかけの知らせの Flow を作る関数。このコントローラのログに書く関数を受け取る。
  * デスクトップのアプリは、ほかのプロセスが S3 へ書いたことを知らせるファイルの変化を見張る Flow を作り、Android は、画面が前面に戻ったこと
  * （起動して初めて画面を出したときは知らせない）と、既定のネットワークにつながったことを合わせて知らせる Flow を返す
- * @param deletesStaleFiles 古いファイルの削除を行うか。デスクトップのアプリは行い、Android は行わない
- * @param deletesDeviceFiles 利用者が、ほかの端末の端末ファイルを消せるか。デスクトップのアプリは消せて、Android は消せない
  * @param defaultDeviceName 利用者がこの端末の名前を入れていないときに使う名前。空でない。Android は機種の名前、デスクトップのアプリは
  * コンピューターの名前を渡す
  * @param browserOpener 項目をブラウザで開く仕組みを作る関数。このコントローラのログに書く関数を受け取る
@@ -1552,8 +1541,6 @@ fun createCloudMarksController(
     timeSource: TimeSource,
     updatedBy: String,
     storageChanges: (log: (String) -> Unit) -> Flow<Unit>,
-    deletesStaleFiles: Boolean,
-    deletesDeviceFiles: Boolean,
     defaultDeviceName: String,
     browserOpener: (log: (String) -> Unit) -> BrowserOpener,
     itemSharer: ((log: (String) -> Unit) -> ItemSharer)?,
@@ -1567,8 +1554,6 @@ fun createCloudMarksController(
         log = log::write,
         scope = scope,
         storageChanges = storageChanges(log::write),
-        deletesStaleFiles = deletesStaleFiles,
-        deletesDeviceFiles = deletesDeviceFiles,
         defaultDeviceName = defaultDeviceName,
         browserOpener = browserOpener(log::write),
         itemSharer = itemSharer?.invoke(log::write),

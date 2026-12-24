@@ -725,6 +725,8 @@ class CloudMarksControllerPendingDeletesTest {
             val fixture = started { fixture ->
                 fixture.store.replaceItemsAsOtherWriter(FOLDER_A, TWO_A_ITEMS_FILE_ID, TWO_A_ITEMS)
                 PendingDeletesFile(fixture.pendingDeletesPath()) {}.write(setOf(pendingTarget))
+                // 古いファイルの削除のマニフェストの GET が、次の 2 つの事象を使わないようにする
+                fixture.recordStaleFileDeletion()
                 // 起動して読んだあと、溜めた削除を書く手順 1 の GET が権限が無いとして返り、溜めたままになる
                 fixture.store.onNextGet(GetFault.RunBefore {}, key = fixture.isManifest)
                 fixture.store.onNextGet(GetFault.Forbidden, key = fixture.isManifest)

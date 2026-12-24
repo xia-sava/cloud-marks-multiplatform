@@ -1,6 +1,7 @@
 package to.sava.cloudmarksmultiplatform.app
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -10,15 +11,17 @@ import to.sava.cloudmarksmultiplatform.remote.FakeObjectStore.DeleteFault
 import to.sava.cloudmarksmultiplatform.remote.FakeObjectStore.GetFault
 import to.sava.cloudmarksmultiplatform.remote.FakeObjectStore.ListFault
 import to.sava.cloudmarksmultiplatform.remote.FakeObjectStore.Request
-import to.sava.cloudmarksmultiplatform.settings.SETTINGS
 import to.sava.cloudmarksmultiplatform.storage.foldersKeyPrefix
 import to.sava.cloudmarksmultiplatform.sync.A_ITEMS
 import to.sava.cloudmarksmultiplatform.sync.FOLDER_A
+import to.sava.cloudmarksmultiplatform.sync.FolderReadResult
+import to.sava.cloudmarksmultiplatform.sync.ROOT_ID
+import to.sava.cloudmarksmultiplatform.sync.ROOT_ITEMS
 import to.sava.cloudmarksmultiplatform.sync.fileId
+import to.sava.cloudmarksmultiplatform.sync.initialManifest
 import to.sava.cloudmarksmultiplatform.sync.itemsFileBody
 import to.sava.cloudmarksmultiplatform.sync.seed
 import java.nio.file.Files
-import java.nio.file.Path
 import kotlin.io.path.exists
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -33,19 +36,9 @@ private val NOW: Instant = Instant.parse("2026-11-16T12:00:00Z")
 /** 古いファイルの削除の猶予（24 時間）を過ぎた古さ。古いファイルの最終更新と、前に削除を終えた時刻に使う。 */
 private val LONG_AGO = 25.hours
 
-/** 接続先の、古いファイルの削除を最後に終えた時刻を記録するファイル。 */
-private val ControllerFixture.recordFile: Path
-    get() = lastStaleFileDeletionFile(appFiles.stateDirectory, SETTINGS.bucket, SETTINGS.prefix)
-
-/** 前に古いファイルの削除を終えた時刻として、[time] を記録しておく。 */
-private fun ControllerFixture.record(time: Instant) {
-    Files.createDirectories(recordFile.parent)
-    Files.writeString(recordFile, "$time\n")
-}
-
 /** 記録してある、古いファイルの削除を最後に終えた時刻。記録が無ければ null。 */
 private fun ControllerFixture.recorded(): Instant? =
-    recordFile.takeIf { it.exists() }?.let { Instant.parse(Files.readString(it).trim()) }
+    staleFileDeletionRecord.takeIf { it.exists() }?.let { Instant.parse(Files.readString(it).trim()) }
 
 /** 古いファイルの削除のための一覧（項目ファイルの一覧）か。 */
 private val ControllerFixture.isFoldersList: (String) -> Boolean get() = { keyPrefix -> keyPrefix == foldersKeyPrefix(store.prefix) }
@@ -53,9 +46,9 @@ private val ControllerFixture.isFoldersList: (String) -> Boolean get() = { keyPr
 /** 古いファイルの削除のための一覧を読んだ回数。 */
 private val ControllerFixture.listRequests: Int get() = store.requests.count { it is Request.ListPage && isFoldersList(it.key) }
 
-/** マニフェストから参照されず、猶予を過ぎた A の項目ファイルを置き、そのキーを返す。 */
-private fun ControllerFixture.putStaleFile(): String =
-    itemsKey(FOLDER_A, fileId(40)).also { key ->
+/** マニフェストから参照されず、猶予を過ぎた A の項目ファイル（ID は [id]）を置き、そのキーを返す。 */
+private fun ControllerFixture.putStaleFile(id: String = fileId(40)): String =
+    itemsKey(FOLDER_A, id).also { key ->
         store.overwrite(key, itemsFileBody(FOLDER_A, A_ITEMS), lastModified = store.serverTime - LONG_AGO)
     }
 
@@ -65,12 +58,9 @@ class StaleFileDeletionTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
 
-    /**
-     * 古いファイルの削除を行うかを [deletesStaleFiles] で渡し、時計を [NOW] にしたフィクスチャ。
-     * マニフェストと保存済みの設定を置き、[arrange] のあとに起動する。
-     */
-    private fun TestScope.started(deletesStaleFiles: Boolean = true, arrange: (ControllerFixture) -> Unit = {}): ControllerFixture {
-        val fixture = ControllerFixture(this, temporaryFolder, deletesStaleFiles = deletesStaleFiles, clock = TestClock(NOW))
+    /** 時計を [NOW] にしたフィクスチャ。マニフェストと保存済みの設定を置き、[arrange] のあとに起動する。 */
+    private fun TestScope.started(arrange: (ControllerFixture) -> Unit = {}): ControllerFixture {
+        val fixture = ControllerFixture(this, temporaryFolder, clock = TestClock(NOW))
         fixture.store.seed()
         fixture.storeSettings()
         arrange(fixture)
@@ -92,7 +82,7 @@ class StaleFileDeletionTest {
             lateinit var staleKey: String
             val fixture = started { fixture ->
                 staleKey = fixture.putStaleFile()
-                last?.let { fixture.record(it) }
+                last?.let { fixture.recordStaleFileDeletion(it) }
             }
 
             assertEquals(if (runs) 1 else 0, fixture.listRequests, "$last")
@@ -109,8 +99,8 @@ class StaleFileDeletionTest {
         lateinit var staleKey: String
         val fixture = started { fixture ->
             staleKey = fixture.putStaleFile()
-            Files.createDirectories(fixture.recordFile.parent)
-            Files.writeString(fixture.recordFile, "not a date\n")
+            Files.createDirectories(fixture.staleFileDeletionRecord.parent)
+            Files.writeString(fixture.staleFileDeletionRecord, "not a date\n")
         }
 
         assertEquals(1, fixture.listRequests)
@@ -131,7 +121,7 @@ class StaleFileDeletionTest {
         cases.forEach { (name, fault) ->
             val fixture = started { fixture ->
                 fixture.putStaleFile()
-                fixture.record(NOW - LONG_AGO)
+                fixture.recordStaleFileDeletion(NOW - LONG_AGO)
                 fault(fixture)
             }
 
@@ -140,6 +130,53 @@ class StaleFileDeletionTest {
             assertEquals(1, fixture.logs.size, name)
             assertNull(fixture.state.browse.failure, name)
         }
+    }
+
+    // 削除の権限が無くても、ほかの動きを妨げない。ツリーと項目を見せ、データを変える操作も書ける
+    @Test
+    fun forbiddenDeletionDoesNotDisturbOthers() = runTest {
+        val fixture = started { fixture ->
+            fixture.putStaleFile()
+            fixture.store.onNextDelete(DeleteFault.Forbidden)
+        }
+        assertEquals(FolderReadResult.Loaded(ROOT_ITEMS), fixture.state.browse.currentItems)
+        assertEquals(WriteState(), fixture.state.write)
+        assertNull(fixture.state.devices.deleteFailure)
+
+        fixture.controller.createFolder(ROOT_ID, "C")
+        runCurrent()
+
+        assertEquals(WriteOutcome.Written, fixture.state.write.outcome)
+    }
+
+    // 消している途中でアプリが終わったら、時刻を記録しない。消し終えたファイルが無くてもツリーと項目は読め、次に起動したときに残りを消して、
+    // その時刻を記録する
+    @Test
+    fun interruptedDeletionIsFinishedOnNextStart() = runTest {
+        lateinit var staleKeys: List<String>
+        val interrupted = started { fixture ->
+            staleKeys = listOf(fileId(40), fileId(41)).map { fixture.putStaleFile(it) }
+            fixture.store.onNextDelete(DeleteFault.RunBefore { awaitCancellation() }) { it == staleKeys.last() }
+        }
+        interrupted.controller.close()
+        runCurrent()
+        assertEquals(listOf(staleKeys.last()), staleKeys.filter { it in interrupted.store.keys })
+        assertNull(interrupted.recorded())
+
+        val restarted = ControllerFixture(
+            this,
+            temporaryFolder,
+            clock = TestClock(NOW),
+            directory = interrupted.directory,
+            store = interrupted.store,
+        )
+        restarted.controller.start()
+        runCurrent()
+
+        assertEquals(initialManifest(), restarted.state.browse.tree?.manifest)
+        assertEquals(FolderReadResult.Loaded(ROOT_ITEMS), restarted.state.browse.currentItems)
+        assertEquals(emptyList(), staleKeys.filter { it in restarted.store.keys })
+        assertEquals(NOW, restarted.recorded())
     }
 
     // 古いファイルの削除を走らせるかは、起動して最初にツリーを読めたときだけ確かめる。読み直しても、もう一度は走らせない
@@ -165,15 +202,5 @@ class StaleFileDeletionTest {
 
         assertEquals(1, fixture.listRequests)
         assertEquals(NOW, fixture.recorded())
-    }
-
-    // 古いファイルの削除を行わない（Android と同じ）なら、記録が無くても走らせず、記録も書かない
-    @Test
-    fun disabledDeletionNeverRuns() = runTest {
-        val fixture = started(deletesStaleFiles = false)
-
-        assertEquals(0, fixture.listRequests)
-        assertNull(fixture.recorded())
-        assertEquals(emptyList(), fixture.logs)
     }
 }

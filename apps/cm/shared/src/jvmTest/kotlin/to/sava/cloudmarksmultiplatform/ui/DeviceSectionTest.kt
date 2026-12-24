@@ -27,6 +27,7 @@ import to.sava.cloudmarksmultiplatform.remote.FakeObjectStore.ListFault
 import to.sava.cloudmarksmultiplatform.storage.DeviceColor
 import to.sava.cloudmarksmultiplatform.storage.DeviceFile
 import to.sava.cloudmarksmultiplatform.storage.OpenedItem
+import to.sava.cloudmarksmultiplatform.storage.devicesKeyPrefix
 import to.sava.cloudmarksmultiplatform.sync.ROOT_ID
 import to.sava.cloudmarksmultiplatform.sync.SyncFailure
 import to.sava.cloudmarksmultiplatform.sync.deviceId
@@ -107,7 +108,9 @@ class DeviceSectionTest {
     @Test
     fun undecidedColorIsEmptyField() = runCloudMarksScreenTest(
         temporaryFolder,
-        arrange = { it.store.onNextList(ListFault.ServerError) },
+        arrange = { fixture ->
+            fixture.store.onNextList(ListFault.ServerError) { keyPrefix -> keyPrefix == devicesKeyPrefix(fixture.store.prefix) }
+        },
     ) { fixture ->
         assertNull(fixture.state.devices.ownDevice.color)
         openSettings()
@@ -124,7 +127,7 @@ class DeviceSectionTest {
 
     // ほかの端末が無ければ、そのことを伝える文を出す
     @Test
-    fun emptyListShowsNotice() = runCloudMarksScreenTest(temporaryFolder, deletesDeviceFiles = true) {
+    fun emptyListShowsNotice() = runCloudMarksScreenTest(temporaryFolder) {
         openSettings()
 
         onNodeWithText(OTHER_DEVICES_TITLE).performScrollTo().assertIsDisplayed()
@@ -132,24 +135,23 @@ class DeviceSectionTest {
         onNodeWithText(DELETE_LABEL).assertDoesNotExist()
     }
 
-    // ほかの端末の行に、名前と、最後に開いた日時を出す。日時が無ければ、日時の行を出さない。消せないプラットフォームでは、
-    // 削除のボタンを出さない
+    // ほかの端末の行に、名前と、最後に開いた日時と、削除のボタンを出す。日時が無ければ、日時の行を出さない
     @Test
-    fun otherDevicesAreListedWithoutDeleteButton() = runCloudMarksScreenTest(temporaryFolder, arrange = twoOtherDevices) {
+    fun otherDevicesAreListed() = runCloudMarksScreenTest(temporaryFolder, arrange = twoOtherDevices) {
         openSettings()
 
         onNodeWithText("Pixel 9").performScrollTo().assertIsDisplayed()
         onNodeWithText("タブレット").assertExists()
         onNodeWithText(lastOpenedAtLine(OPENED_AT)).assertExists()
         onAllNodesWithText("最後に開いた日時", substring = true).assertCountEquals(1)
+        onAllNodesWithText(DELETE_LABEL).assertCountEquals(2)
         onNodeWithText(NO_OTHER_DEVICES_NOTICE).assertDoesNotExist()
-        onNodeWithText(DELETE_LABEL).assertDoesNotExist()
     }
 
-    // 消せるプラットフォームでは、行の削除のボタンを押すと、名前を入れた確認を出す。キャンセルすれば消さず、確定すると消して一覧から除く
+    // 行の削除のボタンを押すと、名前を入れた確認を出す。キャンセルすれば消さず、確定すると消して一覧から除く
     @Test
     fun deviceIsDeletedAfterConfirmation() =
-        runCloudMarksScreenTest(temporaryFolder, arrange = twoOtherDevices, deletesDeviceFiles = true) { fixture ->
+        runCloudMarksScreenTest(temporaryFolder, arrange = twoOtherDevices) { fixture ->
             openSettings()
             onAllNodesWithText(DELETE_LABEL).assertCountEquals(2)[0].performScrollTo().performClick()
             waitForIdle()
@@ -173,7 +175,7 @@ class DeviceSectionTest {
     // 消せなければ、一覧の下にそのことと理由を出し、端末を一覧に残す
     @Test
     fun deletionFailureIsShownInSection() =
-        runCloudMarksScreenTest(temporaryFolder, arrange = twoOtherDevices, deletesDeviceFiles = true) { fixture ->
+        runCloudMarksScreenTest(temporaryFolder, arrange = twoOtherDevices) { fixture ->
             fixture.store.onNextDelete(DeleteFault.Forbidden)
             openSettings()
             onAllNodesWithText(DELETE_LABEL)[0].performScrollTo().performClick()

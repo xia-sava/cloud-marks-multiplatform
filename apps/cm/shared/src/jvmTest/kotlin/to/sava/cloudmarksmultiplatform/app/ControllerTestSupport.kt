@@ -31,6 +31,7 @@ import to.sava.cloudmarksmultiplatform.sync.InMemorySyncCache
 import to.sava.cloudmarksmultiplatform.sync.ROOT_ID
 import to.sava.cloudmarksmultiplatform.sync.ROOT_ITEMS
 import to.sava.cloudmarksmultiplatform.sync.StorageSync
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.time.Clock
@@ -64,11 +65,10 @@ internal class TestClock(var current: Instant) : Clock {
  * @param scope コントローラの処理を走らせるスコープ
  * @param ioDispatcher コントローラが、設定のファイルの読み書きなどに使う
  * @param temporaryFolder この中に、フィクスチャごとに新しいディレクトリを作る
- * @param deletesStaleFiles コントローラが古いファイルの削除を行うか
- * @param deletesDeviceFiles コントローラが、ほかの端末の端末ファイルを消せるか
  * @param clock 古いファイルの削除の経過を測り、項目を開いた日時を取る時計
  * @param directory ファイルを置くディレクトリ。前のフィクスチャと同じものを渡すと、そのファイルを読むコントローラを作り直せる。
  * 渡さなければ、[temporaryFolder] の中に新しく作る
+ * @param store [addStore] で登録していないバケットの接続が使うストレージ。前のフィクスチャと同じものを渡すと、その続きから読み書きする
  * @param browserOpener コントローラが項目をブラウザで開く仕組み。ブラウザを起動せず、頼まれたことを記録する
  * @param itemSharer コントローラが項目をほかのアプリで開く仕組みと共有する仕組み。アプリの一覧を出さず、頼まれたことを記録する。
  * null なら、持たないプラットフォームとして振る舞う
@@ -79,10 +79,9 @@ internal class ControllerFixture(
     ioDispatcher: CoroutineDispatcher,
     temporaryFolder: TemporaryFolder,
     val protector: SecretProtector = FakeSecretProtector(),
-    deletesStaleFiles: Boolean = false,
-    deletesDeviceFiles: Boolean = false,
-    clock: Clock = Clock.System,
+    val clock: Clock = Clock.System,
     val directory: Path = temporaryFolder.newFolder().toPath(),
+    val store: FakeObjectStore = FakeObjectStore(),
     val browserOpener: FakeBrowserOpener = FakeBrowserOpener(),
     val itemSharer: FakeItemSharer? = null,
     val favicons: FaviconSource = NoFavicons,
@@ -95,10 +94,9 @@ internal class ControllerFixture(
         scope: TestScope,
         temporaryFolder: TemporaryFolder,
         protector: SecretProtector = FakeSecretProtector(),
-        deletesStaleFiles: Boolean = false,
-        deletesDeviceFiles: Boolean = false,
         clock: Clock = Clock.System,
         directory: Path = temporaryFolder.newFolder().toPath(),
+        store: FakeObjectStore = FakeObjectStore(),
         browserOpener: FakeBrowserOpener = FakeBrowserOpener(),
         itemSharer: FakeItemSharer? = null,
         favicons: FaviconSource = NoFavicons,
@@ -107,10 +105,9 @@ internal class ControllerFixture(
         ioDispatcher = StandardTestDispatcher(scope.testScheduler),
         temporaryFolder = temporaryFolder,
         protector = protector,
-        deletesStaleFiles = deletesStaleFiles,
-        deletesDeviceFiles = deletesDeviceFiles,
         clock = clock,
         directory = directory,
+        store = store,
         browserOpener = browserOpener,
         itemSharer = itemSharer,
         favicons = favicons,
@@ -125,7 +122,6 @@ internal class ControllerFixture(
         commandDirectory = directory.resolve("commands"),
         updateDirectory = directory.resolve("updates"),
     )
-    val store = FakeObjectStore()
     private val storesByBucket = mutableMapOf<String, FakeObjectStore>()
     val connected = mutableListOf<ConnectionSettings>()
     val closed = mutableListOf<ConnectionSettings>()
@@ -161,8 +157,6 @@ internal class ControllerFixture(
         log = { logs += it },
         scope = scope,
         storageChanges = storageChanges,
-        deletesStaleFiles = deletesStaleFiles,
-        deletesDeviceFiles = deletesDeviceFiles,
         defaultDeviceName = DEFAULT_DEVICE_NAME,
         browserOpener = browserOpener,
         itemSharer = itemSharer,
@@ -212,6 +206,19 @@ internal class ControllerFixture(
 /** [ControllerFixture.store] が受けた、マニフェストと項目ファイルへのリクエスト。受けた順。端末ファイルへのものは含めない。 */
 internal val ControllerFixture.treeRequests: List<FakeObjectStore.Request>
     get() = store.requests.filterNot { it.key.startsWith(devicesKeyPrefix(store.prefix)) }
+
+/** 接続先 [SETTINGS] の、古いファイルの削除を最後に終えた時刻を記録するファイル。 */
+internal val ControllerFixture.staleFileDeletionRecord: Path
+    get() = lastStaleFileDeletionFile(appFiles.stateDirectory, SETTINGS.bucket, SETTINGS.prefix)
+
+/**
+ * 接続先 [SETTINGS] で前に古いファイルの削除を終えた時刻として、[time] を記録しておく。既定はフィクスチャの時計のいまの時刻で、
+ * 間隔を過ぎていないので、起動しても古いファイルの削除は走らない。
+ */
+internal fun ControllerFixture.recordStaleFileDeletion(time: Instant = clock.now()) {
+    Files.createDirectories(staleFileDeletionRecord.parent)
+    Files.writeString(staleFileDeletionRecord, "$time\n")
+}
 
 /** フィクスチャに渡した、項目をほかのアプリで開く仕組みと共有する仕組み。渡していなければ失敗する。 */
 internal val ControllerFixture.sharer: FakeItemSharer get() = checkNotNull(itemSharer)
