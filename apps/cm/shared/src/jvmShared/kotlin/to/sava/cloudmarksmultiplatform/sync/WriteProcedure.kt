@@ -19,7 +19,7 @@ import kotlin.time.Duration
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
-/** PUT が `404` を返したときの失敗の内容。`If-None-Match: *` の PUT では、バケットが無いときに返る。 */
+/** PUT が `404` を返したときの失敗の内容。`If-None-Match: *` の PUT と、条件を付けない PUT では、バケットが無いときに返る。 */
 internal const val PUT_NOT_FOUND_DETAIL = "PUT に 404 が返った"
 
 /**

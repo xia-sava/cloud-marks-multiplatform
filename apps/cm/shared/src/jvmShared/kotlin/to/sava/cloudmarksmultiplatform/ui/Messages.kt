@@ -9,6 +9,7 @@ import to.sava.cloudmarksmultiplatform.app.SettingsStatus
 import to.sava.cloudmarksmultiplatform.app.WriteOutcome
 import to.sava.cloudmarksmultiplatform.settings.DisplayScale
 import to.sava.cloudmarksmultiplatform.settings.SettingsReadResult
+import to.sava.cloudmarksmultiplatform.storage.DeviceColor
 import to.sava.cloudmarksmultiplatform.storage.StorageProblem
 import to.sava.cloudmarksmultiplatform.sync.ManifestCounts
 import to.sava.cloudmarksmultiplatform.sync.RevisionFailure
@@ -32,7 +33,7 @@ internal const val READ_ONLY_NOTICE = "データの形式が新しいため、�
 /** フォルダが空であることを伝える文。 */
 internal const val EMPTY_FOLDER_NOTICE = "このフォルダは空です。"
 
-/** 消す操作。AppBar のボタン、項目とフォルダのメニューの項目、フォルダの削除の確認の、確定のボタン。 */
+/** 消す操作。AppBar のボタン、項目とフォルダのメニューの項目、設定の画面のほかの端末の行のボタン、フォルダと端末の削除の確認の、確定のボタン。 */
 internal const val DELETE_LABEL = "削除"
 
 /** 移す操作。AppBar のボタン、項目とフォルダのメニューの項目、移動先を選ぶダイアログの、確定のボタン。 */
@@ -62,7 +63,7 @@ internal const val CREATE_LABEL = "作成"
 /** ダイアログを閉じるボタンと、更新をインストールしてよいかの返事を待つのをやめるボタン。 */
 internal const val CANCEL_LABEL = "キャンセル"
 
-/** フォルダの名前を入れるダイアログで、名前が空のときに欄の下に添える文。 */
+/** フォルダの名前を入れるダイアログと、設定の画面のこの端末の名前の欄で、名前が空のときに欄の下に添える文。 */
 internal const val EMPTY_NAME_NOTICE = "名前を入力してください。"
 
 /** フォルダの削除の確認の題。 */
@@ -176,6 +177,81 @@ internal const val TAB_COUNT_INVALID_NOTICE = "1 以上の数を入力してく�
 /** 設定の画面の、先に読み込むタブの数の欄に 0 以上の整数でないものを入れたときに、[LOAD_AHEAD_HINT] の代わりに欄の下に添える文。 */
 internal const val LOAD_AHEAD_INVALID_NOTICE = "0 以上の数を入力してください。"
 
+/** 設定の画面の、この端末の名前と色と、ほかの端末の一覧を置く節の見出し。 */
+internal const val DEVICE_SECTION_TITLE = "端末"
+
+/** 設定の画面の、この端末の名前の欄の題。 */
+internal const val DEVICE_NAME_LABEL = "この端末の名前"
+
+/** 設定の画面の、この端末の名前の欄の下に、名前が空でないときに添える文。空のときは [EMPTY_NAME_NOTICE] を添える。 */
+internal const val DEVICE_NAME_HINT = "ほかの端末で、この端末が最後に開いた項目に表示されます。"
+
+/** 設定の画面の、この端末の色を選ぶ欄の題。 */
+internal const val DEVICE_COLOR_LABEL = "この端末の色"
+
+/** 端末の色 [color] の名前。 */
+internal fun deviceColorName(color: DeviceColor): String =
+    when (color) {
+        DeviceColor.RED -> "赤"
+        DeviceColor.ORANGE -> "オレンジ"
+        DeviceColor.YELLOW -> "黄"
+        DeviceColor.GREEN -> "緑"
+        DeviceColor.TEAL -> "青緑"
+        DeviceColor.BLUE -> "青"
+        DeviceColor.PURPLE -> "紫"
+        DeviceColor.PINK -> "ピンク"
+    }
+
+/** 設定の画面の、ほかの端末の一覧の見出し。 */
+internal const val OTHER_DEVICES_TITLE = "ほかの端末"
+
+/** 設定の画面の、ほかの端末の一覧が空であることを伝える文。 */
+internal const val NO_OTHER_DEVICES_NOTICE = "ほかの端末はまだありません。"
+
+/** 設定の画面の、ほかの端末の一覧の、端末が最後に項目を開いた日時の行。[timeZone] のローカル時刻で書く。 */
+internal fun lastOpenedAtLine(time: Instant, timeZone: TimeZone = TimeZone.currentSystemDefault()): String =
+    "最後に開いた日時：${LAST_OPENED_AT_FORMAT.format(time.toLocalDateTime(timeZone))}"
+
+private val LAST_OPENED_AT_FORMAT = LocalDateTime.Format {
+    year()
+    char('-')
+    monthNumber()
+    char('-')
+    day()
+    char(' ')
+    hour()
+    char(':')
+    minute()
+    char(':')
+    second()
+}
+
+/** ほかの端末の端末ファイルを消す確認の題。 */
+internal const val DELETE_DEVICE_TITLE = "端末を削除しますか？"
+
+/** ほかの端末 [name] の端末ファイルを消す確認の本文。 */
+internal fun deleteDeviceConfirmation(name: String): String =
+    "「$name」をこの一覧から削除し、項目に付いている名前の表示も消します。「$name」で項目を開くと、また表示されます。"
+
+/** 端末ファイルを書けなかったことを伝える文。S3 の失敗の文を次の行に続ける。 */
+private const val DEVICE_WRITE_FAILED_NOTICE = "この端末で最後に開いた項目を、ほかの端末と共有できませんでした。"
+
+/** ほかの端末の端末ファイルを読めなかったことを伝える文。S3 の失敗の文を次の行に続ける。 */
+private const val DEVICE_READ_FAILED_NOTICE = "ほかの端末で最後に開いた項目を読み込めませんでした。"
+
+/** ほかの端末の端末ファイルを消せなかったことを伝える文。S3 の失敗の文を次の行に続ける。 */
+private const val DEVICE_DELETE_FAILED_NOTICE = "端末を削除できませんでした。"
+
+/** 端末ファイルを書けなかった失敗を、利用者に見せる文にする。 */
+internal fun describeDeviceWriteFailure(failure: SyncFailure): UiMessage = describeSyncFailureUnder(DEVICE_WRITE_FAILED_NOTICE, failure)
+
+/** ほかの端末の端末ファイルを読めなかった失敗を、利用者に見せる文にする。 */
+internal fun describeDeviceReadFailure(failure: SyncFailure): UiMessage = describeSyncFailureUnder(DEVICE_READ_FAILED_NOTICE, failure)
+
+/** ほかの端末の端末ファイルを消せなかった失敗を、利用者に見せる文にする。 */
+internal fun describeDeviceDeleteFailure(failure: SyncFailure): UiMessage =
+    describeSyncFailureUnder(DEVICE_DELETE_FAILED_NOTICE, failure)
+
 /** 拡張機能が入っていると分かっていないブラウザの、まとめて開く行の、押せない理由のツールチップ。 */
 internal const val EXTENSION_REQUIRED_NOTICE =
     "このブラウザに Cloud Marks の拡張機能が入っていることを確認できていないため、まとめて開けません。" +
@@ -247,10 +323,7 @@ internal fun describeWriteOutcome(outcome: WriteOutcome): UiMessage? =
         is WriteOutcome.NotApplied -> UiMessage("対象が見つからなかったため、一部の変更を反映できませんでした。")
         is WriteOutcome.Unconfirmed ->
             UiMessage("変更を保存できたかどうかを確認できませんでした。再読み込みして確認してください。")
-        is WriteOutcome.Failed ->
-            describeSyncFailure(outcome.failure).let { failure ->
-                failure.copy(text = "変更を保存できませんでした。\n${failure.text}")
-            }
+        is WriteOutcome.Failed -> describeSyncFailureUnder("変更を保存できませんでした。", outcome.failure)
     }
 
 /**
@@ -280,6 +353,10 @@ internal fun describeSyncFailure(failure: SyncFailure): UiMessage =
             UiMessage("S3 が混み合っているため、処理を終えられませんでした。しばらくしてからやり直してください。")
         is SyncFailure.Other -> UiMessage("S3 とのやり取りでエラーが起きました。", failure.detail)
     }
+
+/** 何ができなかったかを伝える文 [heading] の次の行に、S3 の読み書きの失敗 [failure] の文を続けたもの。 */
+private fun describeSyncFailureUnder(heading: String, failure: SyncFailure): UiMessage =
+    describeSyncFailure(failure).let { message -> message.copy(text = "$heading\n${message.text}") }
 
 /** 設定の画面の、以前の状態に戻す画面を開くボタンと、その画面の題。 */
 internal const val REVISIONS_TITLE = "以前の状態に戻す"
@@ -330,7 +407,7 @@ internal fun formatRevisionTime(time: Instant, timeZone: TimeZone = TimeZone.cur
 
 /** 戻せる時点の一覧を読めなかった失敗を、利用者に見せる文にする。 */
 internal fun describeRevisionListFailure(failure: SyncFailure): UiMessage =
-    describeSyncFailure(failure).let { message -> message.copy(text = "$REVISION_LIST_FAILED_NOTICE\n${message.text}") }
+    describeSyncFailureUnder(REVISION_LIST_FAILED_NOTICE, failure)
 
 /** 選んだ時点のデータを読めなかった失敗を、利用者に見せる文にする。 */
 internal fun describeRevisionReadFailure(failure: RevisionFailure): UiMessage =
@@ -342,10 +419,7 @@ internal fun describeRestoreFailure(failure: RevisionFailure): UiMessage =
 
 private fun describeRevisionFailure(failure: RevisionFailure, syncFailureHeading: String): UiMessage =
     when (failure) {
-        is RevisionFailure.Sync ->
-            describeSyncFailure(failure.failure).let { message ->
-                message.copy(text = "$syncFailureHeading\n${message.text}")
-            }
+        is RevisionFailure.Sync -> describeSyncFailureUnder(syncFailureHeading, failure.failure)
         RevisionFailure.Incomplete -> UiMessage(REVISION_INCOMPLETE_NOTICE)
         RevisionFailure.UpdateRequired -> UiMessage(REVISION_UPDATE_REQUIRED_NOTICE)
         is RevisionFailure.Corrupt -> UiMessage(REVISION_CORRUPT_NOTICE, failure.problem.toString())
@@ -469,7 +543,5 @@ internal fun describeSettingsStatus(status: SettingsStatus): UiMessage? =
         SettingsStatus.ManifestNotFound -> UiMessage("保存しました。この保存先にはまだデータがありません。新しく作成しますか？")
         SettingsStatus.CreatingManifest -> UiMessage("データを作成しています…")
         is SettingsStatus.ConnectionFailed ->
-            describeSyncFailure(status.failure).let { failure ->
-                failure.copy(text = "設定は保存しましたが、S3 からデータを読み込めませんでした。\n${failure.text}")
-            }
+            describeSyncFailureUnder("設定は保存しましたが、S3 からデータを読み込めませんでした。", status.failure)
     }

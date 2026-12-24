@@ -93,6 +93,10 @@ class S3ObjectStoreIntegrationTest {
                 println("PUT If-Match: <ETag> -> $replaced")
                 assertNotEquals(eTag, assertIs<PutObjectResult.Success>(replaced).eTag)
 
+                val unconditional = store.put(key, first, GZIP_CONTENT_TYPE, PutCondition.Unconditional)
+                println("PUT without condition (exists) -> $unconditional")
+                assertIs<PutObjectResult.Success>(unconditional)
+
                 val missing = store.get(missingKey)
                 println("GET (missing key) -> $missing")
                 assertTrue(missing == GetObjectResult.NotFound || missing == GetObjectResult.Forbidden, "無いキーの GET: $missing")

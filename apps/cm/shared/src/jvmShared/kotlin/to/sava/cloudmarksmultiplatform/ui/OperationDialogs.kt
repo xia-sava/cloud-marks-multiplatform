@@ -107,9 +107,11 @@ internal fun OperationDialogHost(
             },
             onDismiss = onClose,
         )
-        is OperationDialog.DeleteFolder -> DeleteFolderDialog(
-            name = dialog.name,
-            canWrite = canWrite,
+        // フォルダの削除は元に戻せないので、確かめてから消す
+        is OperationDialog.DeleteFolder -> DeleteConfirmationDialog(
+            title = DELETE_FOLDER_TITLE,
+            text = deleteFolderConfirmation(dialog.name),
+            canDelete = canWrite,
             onConfirm = {
                 controller.deleteFolder(dialog.folderId)
                 onClose()
@@ -178,20 +180,21 @@ private fun NameDialog(
 }
 
 /**
- * フォルダ [name] の削除の確認。フォルダの削除は元に戻せないので、確かめてから消す。
+ * 削除の確認。題 [title] と本文 [text] を出し、誤りの色の確定のボタン（[DELETE_LABEL]）で [onConfirm] を呼ぶ。
+ * フォルダの削除と、設定の画面のほかの端末の削除で使う。
  *
- * @param canWrite 操作を受け付けるか。偽なら、確定のボタンを押せない
+ * @param canDelete 消すことを受け付けるか。偽なら、確定のボタンを押せない
  */
 @Composable
-private fun DeleteFolderDialog(name: String, canWrite: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+internal fun DeleteConfirmationDialog(title: String, text: String, canDelete: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     ScaledAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(DELETE_FOLDER_TITLE) },
-        text = { Text(deleteFolderConfirmation(name)) },
+        title = { Text(title) },
+        text = { Text(text) },
         confirmButton = {
             TextButton(
                 onClick = onConfirm,
-                enabled = canWrite,
+                enabled = canDelete,
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) {
                 Text(DELETE_LABEL)

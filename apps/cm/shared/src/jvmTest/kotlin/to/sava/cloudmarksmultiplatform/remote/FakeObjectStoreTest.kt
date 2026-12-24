@@ -40,6 +40,18 @@ class FakeObjectStoreTest {
         assertContentEquals(body, store.objectAt(key)?.body)
     }
 
+    // 条件を付けない PUT：オブジェクトが無くても、あっても書く
+    @Test
+    fun unconditionalPutAlwaysWrites() = runTest {
+        val store = FakeObjectStore()
+
+        val created = assertIs<PutObjectResult.Success>(store.put(key, body, "application/json", PutCondition.Unconditional))
+        val replaced = assertIs<PutObjectResult.Success>(store.put(key, byteArrayOf(9), "application/json", PutCondition.Unconditional))
+
+        assertNotEquals(created.eTag, replaced.eTag)
+        assertContentEquals(byteArrayOf(9), store.objectAt(key)?.body)
+    }
+
     // If-None-Match の GET：ETag が一致すれば 304、違えば中身と ETag、無ければ 404
     @Test
     fun conditionalGet() = runTest {

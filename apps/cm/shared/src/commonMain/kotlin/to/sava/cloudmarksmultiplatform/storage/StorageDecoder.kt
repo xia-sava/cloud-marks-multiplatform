@@ -59,10 +59,10 @@ fun decodeItemsFile(
         itemsFileFailure(e.problem, manifestVersion, knownVersion)
     }
 
-private class ManifestVersions(val header: JsonlLine, val version: Int, val readableBy: Int)
+private class ManifestVersions(val header: JsonFields, val version: Int, val readableBy: Int)
 
 /** ヘッダーの `format`、`version`、`readableBy` を確かめる。 */
-private fun readManifestVersions(header: JsonlLine): ManifestVersions {
+private fun readManifestVersions(header: JsonFields): ManifestVersions {
     header.requireFormat(MANIFEST_FORMAT)
     val version = header.integer("version")
     val readableBy = header.integer("readableBy")
@@ -85,7 +85,7 @@ private fun readManifest(head: ManifestVersions, rawLines: List<String>): Manife
     return Manifest(header, folders)
 }
 
-private fun readFolderEntry(line: JsonlLine): FolderEntry {
+private fun readFolderEntry(line: JsonFields): FolderEntry {
     val entry = FolderEntry(
         id = line.uuid("id"),
         parent = line.nullableUuid("parent"),
@@ -145,7 +145,7 @@ private fun readItemsFile(rawLines: List<String>, keyFolderId: String, folder: F
     return ItemsFile(ItemsFileHeader(folderId), items)
 }
 
-private fun readItem(line: JsonlLine): Item {
+private fun readItem(line: JsonFields): Item {
     val item = Item(
         id = line.uuid("id"),
         url = line.string("url"),

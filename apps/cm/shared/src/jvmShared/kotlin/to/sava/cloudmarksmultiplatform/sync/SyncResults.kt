@@ -2,6 +2,7 @@ package to.sava.cloudmarksmultiplatform.sync
 
 import to.sava.cloudmarksmultiplatform.operations.OperationResult
 import to.sava.cloudmarksmultiplatform.operations.TreeState
+import to.sava.cloudmarksmultiplatform.storage.DeviceFile
 import to.sava.cloudmarksmultiplatform.storage.Item
 import to.sava.cloudmarksmultiplatform.storage.Manifest
 import to.sava.cloudmarksmultiplatform.storage.StorageProblem
@@ -162,6 +163,36 @@ sealed interface DeleteStaleFilesResult {
      * 一覧の `403` は [SyncFailure.Forbidden]、結果が不明のものは [SyncFailure.Unreachable] になる。
      */
     data class Failed(val failure: SyncFailure) : DeleteStaleFilesResult
+}
+
+/** ほかの端末。[id] は端末の ID、[file] はその端末の端末ファイル。 */
+data class OtherDevice(val id: String, val file: DeviceFile)
+
+/** ほかの端末の端末ファイルを読んだ結果。 */
+sealed interface DeviceFilesReadResult {
+    /**
+     * 読めた。
+     *
+     * @property devices 端末ファイルを使えた端末。一覧の順（S3 では端末の ID の昇順）
+     * @property newlyUnusable 前に読んだときから変わっていて、壊れているか `version` が知っているバージョンより新しいために使えなかった
+     * 端末ファイルの、端末の ID ごとの理由（短い文。秘密情報を含まない）。その端末は [devices] に含めない
+     */
+    data class Read(val devices: List<OtherDevice>, val newlyUnusable: Map<String, String>) : DeviceFilesReadResult
+
+    /**
+     * 読めなかった。一覧か、どれかの端末ファイルの GET が失敗した。`403` は [SyncFailure.Forbidden]、結果が不明のものは
+     * [SyncFailure.Unreachable]、そのほかは [SyncFailure.Other]。
+     */
+    data class Failed(val failure: SyncFailure) : DeviceFilesReadResult
+}
+
+/** 端末ファイルを書いた、または消した結果。 */
+sealed interface DeviceFileWriteResult {
+    /** 書けた、または消せた。 */
+    data object Success : DeviceFileWriteResult
+
+    /** 書けなかったか消せなかった。[SyncFailure.Unreachable] なら、書けたか消せたかどうかは分からない。 */
+    data class Failed(val failure: SyncFailure) : DeviceFileWriteResult
 }
 
 /** マニフェストを新しく作った結果。 */

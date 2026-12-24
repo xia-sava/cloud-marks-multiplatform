@@ -2,12 +2,15 @@ package to.sava.cloudmarksmultiplatform.settings
 
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
+import to.sava.cloudmarksmultiplatform.storage.DeviceColor
+import to.sava.cloudmarksmultiplatform.sync.deviceId
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -125,15 +128,75 @@ class DeviceSettingsFileTest {
         assertEquals(emptyList(), logs)
     }
 
-    // 書けなければ（置き換え先が、中身のあるディレクトリ）、例外を投げずにログに書く
+    // この端末の ID・名前・色を書いて読み直すと、同じものが返る。ファイルには文字列の欄として書き、決まっていないものの欄は書かない
+    @Test
+    fun ownDeviceIsWrittenAndReadBack() {
+        val cases = listOf(
+            OwnDevice(deviceId(1), "書斎の PC", DeviceColor.TEAL) to
+                ""","deviceId":"${deviceId(1)}","deviceName":"書斎の PC","deviceColor":"teal"}""",
+            OwnDevice(color = DeviceColor.RED) to ""","deviceColor":"red"}""",
+        )
+        cases.forEach { (ownDevice, expectedTail) ->
+            val settings = DeviceSettings(ownDevice = ownDevice)
+
+            assertTrue(file().write(settings), "$ownDevice")
+
+            assertEquals("""{"scale":100,"loadAtOnce":3,"loadAhead":20$expectedTail""", Files.readString(path))
+            assertEquals(settings, file().read(), "$ownDevice")
+        }
+        assertEquals(emptyList(), logs)
+    }
+
+    // この端末の欄が無い設定は、ID も名前も色も無いものとして読む。ログには書かない
+    @Test
+    fun settingsWithoutOwnDeviceAreReadable() {
+        placeRaw("""{"scale":150,"loadAtOnce":5,"loadAhead":40}""")
+
+        val expected = DeviceSettings(checkNotNull(DisplayScale.ofPercent(150)), TAB_LOADING, OwnDevice(id = null, name = null, color = null))
+        assertEquals(expected, file().read())
+        assertEquals(emptyList(), logs)
+    }
+
+    // UUID の形でない ID、空白だけの名前、知らない色は、その欄だけ無いものとし、欄ごとにログに書く
+    @Test
+    fun invalidOwnDeviceValuesAreDroppedPerField() {
+        val cases = listOf(
+            """{"scale":150,"deviceId":"nope","deviceName":"PC","deviceColor":"red"}""" to OwnDevice(null, "PC", DeviceColor.RED),
+            """{"scale":150,"deviceId":"${deviceId(1)}","deviceName":" ","deviceColor":"red"}""" to
+                OwnDevice(deviceId(1), null, DeviceColor.RED),
+            """{"scale":150,"deviceId":"${deviceId(1)}","deviceName":"PC","deviceColor":"gray"}""" to OwnDevice(deviceId(1), "PC", null),
+        )
+        cases.forEach { (text, expected) ->
+            logs.clear()
+            placeRaw(text)
+
+            val settings = file().read()
+
+            assertEquals(expected, settings.ownDevice, text)
+            assertEquals(DisplayScale.ofPercent(150), settings.displayScale, text)
+            assertEquals(1, logs.size, text)
+        }
+    }
+
+    // 書けなければ（置き換え先が、中身のあるディレクトリ）、例外を投げずにログに書き、偽を返す
     @Test
     fun writeFailureIsLogged() {
         Files.createDirectories(path.resolve("child"))
 
-        file().write(DeviceSettings())
+        assertFalse(file().write(DeviceSettings()))
 
         assertEquals(1, logs.size)
         assertTrue(logs.single().startsWith("端末ごとの設定を書けなかった"))
+    }
+}
+
+class DeviceNameTest {
+    // 端末の名前は、最初の改行とその後ろと、前後の空白を除いて読む。空なら null
+    @Test
+    fun parsesTrimmedFirstLine() {
+        assertEquals("Pixel 9", parseDeviceName("  Pixel 9 "))
+        assertEquals("Pixel", parseDeviceName("Pixel\r\n9"))
+        listOf("", "  ", "\u3000", "\nPixel").forEach { text -> assertNull(parseDeviceName(text), "「$text」") }
     }
 }
 

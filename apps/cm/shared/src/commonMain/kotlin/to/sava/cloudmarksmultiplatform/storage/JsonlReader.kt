@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.time.Instant
 
-private val BYTE_ORDER_MARK: Char = 0xFEFF.toChar()
+internal val BYTE_ORDER_MARK: Char = 0xFEFF.toChar()
 
 /** 小文字の 16 進で 8-4-4-4-12。バージョンの桁は問わない。 */
 private val UUID_PATTERN = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -29,16 +29,21 @@ internal fun jsonIntegerOrNull(element: JsonElement?): Int? =
         ?.takeIf { !it.isString && JSON_INTEGER_PATTERN.matches(it.content) }
         ?.content?.toIntOrNull()
 
-/** 検証の失敗を、`decodeManifest` と `decodeItemsFile` まで運ぶための内部の例外。この 2 つで必ず捕まえて結果の値にする。 */
+/** 検証の失敗を、`decodeManifest` と `decodeItemsFile` と `decodeDeviceFile` まで運ぶための内部の例外。この 3 つで必ず捕まえて結果の値にする。 */
 internal class StorageProblemException(val problem: StorageProblem) : Exception(problem.toString())
 
 /** [line] 行目（ファイル全体に係る問題では null）の問題として検証の失敗を投げる。 */
 internal fun throwStorageProblem(line: Int?, message: String): Nothing =
     throw StorageProblemException(StorageProblem(line, message))
 
-/** JSONL の 1 行（JSON のオブジェクト）と、その欄を `docs/storage-format.md` の表にある型で取り出す操作。 */
-internal class JsonlLine(val number: Int, private val obj: JsonObject) {
-    fun fail(message: String): Nothing = throwStorageProblem(number, message)
+/**
+ * JSON のオブジェクト 1 つ（JSONL の 1 行、端末ファイルの全体、その中のオブジェクト）と、その欄を `docs/storage-format.md` の表にある型で
+ * 取り出す操作。
+ *
+ * @property line JSONL の行番号（1 から数える）。端末ファイルのように、行に分けないものでは null
+ */
+internal class JsonFields(val line: Int?, private val obj: JsonObject) {
+    fun fail(message: String): Nothing = throwStorageProblem(line, message)
 
     private fun element(name: String) = obj[name] ?: fail("欄 `$name` が無い")
 
@@ -70,6 +75,14 @@ internal class JsonlLine(val number: Int, private val obj: JsonObject) {
     fun optionalInstant(name: String): Instant? =
         if (name in obj) instant(name) else null
 
+    /** null を許すオブジェクトの欄。オブジェクトなら、その欄を取り出す操作。 */
+    fun nullableObject(name: String): JsonFields? =
+        when (val element = element(name)) {
+            is JsonNull -> null
+            is JsonObject -> JsonFields(line, element)
+            else -> fail("欄 `$name` がオブジェクトでない")
+        }
+
     fun requireFormat(expected: String) {
         val actual = string("format")
         if (actual != expected) fail("`format` が `$expected` でない: $actual")
@@ -88,10 +101,10 @@ private fun parseObjectLine(number: Int, line: String): JsonObject {
 }
 
 /** ヘッダー（1 行目）を読む。BOM は壊れているとみなす。 */
-internal fun readHeaderLine(rawLines: List<String>): JsonlLine {
+internal fun readHeaderLine(rawLines: List<String>): JsonFields {
     val first = rawLines.first()
     if (first.startsWith(BYTE_ORDER_MARK)) throwStorageProblem(1, "BOM がある")
-    return JsonlLine(1, parseObjectLine(1, first))
+    return JsonFields(1, parseObjectLine(1, first))
 }
 
 /**
@@ -99,10 +112,10 @@ internal fun readHeaderLine(rawLines: List<String>): JsonlLine {
  *
  * @param rawLines 文字列全体を LF で分けたもの。最後の LF の後ろの空の要素を含む
  */
-internal fun readBodyLines(rawLines: List<String>): List<JsonlLine> {
+internal fun readBodyLines(rawLines: List<String>): List<JsonFields> {
     if (rawLines.last().isNotEmpty()) throwStorageProblem(rawLines.size, "最後の行が LF で終わっていない")
     return rawLines.subList(1, rawLines.size - 1).mapIndexed { index, line ->
         val number = index + 2
-        JsonlLine(number, parseObjectLine(number, line))
+        JsonFields(number, parseObjectLine(number, line))
     }
 }

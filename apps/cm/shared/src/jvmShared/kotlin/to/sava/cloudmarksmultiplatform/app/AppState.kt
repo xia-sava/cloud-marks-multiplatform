@@ -13,6 +13,7 @@ import to.sava.cloudmarksmultiplatform.sync.LoadedRevision
 import to.sava.cloudmarksmultiplatform.sync.Revision
 import to.sava.cloudmarksmultiplatform.sync.RevisionFailure
 import to.sava.cloudmarksmultiplatform.sync.SyncFailure
+import kotlin.time.Instant
 
 /** 出す画面。 */
 enum class Screen {
@@ -147,12 +148,13 @@ sealed interface BrowserNotice {
 }
 
 /**
- * 最後に開いた項目。端末ごとの記録。
+ * この端末で最後に開いた項目。端末のファイルに記録し、端末ファイルにも入れてほかの端末に見せる。
  *
  * @property itemId 項目の ID
  * @property folderId 項目が入っているフォルダの ID。分からなければ null
+ * @property openedAt 開いた日時。ミリ秒未満は切り捨てる。開いた日時の無い記録を読んだときは null
  */
-data class LastOpenedItem(val itemId: String, val folderId: String?)
+data class LastOpenedItem(val itemId: String, val folderId: String?, val openedAt: Instant? = null)
 
 /**
  * 画面全体の状態。
@@ -167,10 +169,11 @@ data class LastOpenedItem(val itemId: String, val folderId: String?)
  * 共有の行を出さない
  * @property browsers この端末に入っているブラウザ。項目とフォルダのメニューに、ブラウザで開く行として並べる
  * @property browserNotice 項目をブラウザかほかのアプリで開こうとして（共有を含む）、利用者に伝えること。無いか、閉じたら null
- * @property lastOpenedItem 最後に開いた項目。端末ごとの記録で、リストのその項目の行と、ルートフォルダからその項目が入っているフォルダまでの
+ * @property lastOpenedItem この端末で最後に開いた項目。リストのその項目の行と、ルートフォルダからその項目が入っているフォルダまでの
  * フォルダ（ルートフォルダは除く。[BrowseState.foldersContainingItem]）の、ツリーの行とリストの子のフォルダの行を強調する。
  * 項目が消えても替えない。フォルダの読めた項目で、記録したフォルダと別のフォルダに見つかれば、記録したフォルダをそのフォルダに替える
- * （[CloudMarksController]）。覚えていなければ null
+ * （[CloudMarksController]）。まだ何も開いていないか、記録を読めなければ null
+ * @property devices 最後に開いた項目を見せ合う端末。この端末の名前と色と、ほかの端末
  */
 data class AppState(
     val screen: Screen = Screen.STARTING,
@@ -185,9 +188,16 @@ data class AppState(
     val browsers: List<Browser> = emptyList(),
     val browserNotice: BrowserNotice? = null,
     val lastOpenedItem: LastOpenedItem? = null,
+    val devices: DevicesState = DevicesState(),
 ) {
     /** 端末ごとの設定。 */
-    val deviceSettings: DeviceSettings get() = DeviceSettings(displayScale, tabLoading)
+    val deviceSettings: DeviceSettings get() = DeviceSettings(displayScale, tabLoading, devices.ownDevice)
+
+    /**
+     * この端末の端末ファイルを書いてよいか。いまの接続で読めたマニフェストが、読み書きできるものであるとき。
+     * 一度読めていれば、そのあとの読み直しに失敗していても書く。
+     */
+    val canWriteDeviceFile: Boolean get() = browse.tree != null && !browse.readOnly
 
     /**
      * 戻る操作でできることがあるか。設定の画面では、メインの画面へ戻れて、保存の最中でないとき。

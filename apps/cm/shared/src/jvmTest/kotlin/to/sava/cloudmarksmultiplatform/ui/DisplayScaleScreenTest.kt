@@ -17,6 +17,7 @@ import org.junit.rules.TemporaryFolder
 import to.sava.cloudmarksmultiplatform.app.Screen
 import to.sava.cloudmarksmultiplatform.settings.DeviceSettingsFile
 import to.sava.cloudmarksmultiplatform.settings.DisplayScale
+import kotlin.io.path.deleteExisting
 import kotlin.io.path.exists
 import kotlin.math.abs
 import kotlin.test.Test
@@ -154,11 +155,13 @@ class DisplayScaleScreenTest {
         assertEquals(topBefore, itemRowTop(1))
     }
 
-    // Ctrl を押していないホイールは、リストをスクロールし、表示の大きさを替えない（端末ごとの設定のファイルも書かない）
+    // Ctrl を押していないホイールは、リストをスクロールし、表示の大きさを替えない（端末ごとの設定のファイルも書かない。起動したときに
+    // 書いたファイルを消しておき、また作られないことで確かめる）
     @Test
     fun plainWheelScrollsListWithoutChangingScale() = runCloudMarksScreenTest(temporaryFolder, arrange = longRootItems) { fixture ->
         val position = itemRow(3).spot(RowSpot.MIDDLE)
         val topBefore = assertNotNull(itemRowTop(1))
+        fixture.appFiles.deviceSettingsFile.deleteExisting()
 
         wheel(position, 1f, withCtrl = false)
 

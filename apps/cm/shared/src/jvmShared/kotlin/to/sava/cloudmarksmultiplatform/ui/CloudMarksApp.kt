@@ -91,6 +91,8 @@ import to.sava.cloudmarksmultiplatform.app.UndoableDelete
 import to.sava.cloudmarksmultiplatform.app.WriteOutcome
 import to.sava.cloudmarksmultiplatform.app.WriteState
 import to.sava.cloudmarksmultiplatform.browse.BrowseState
+import to.sava.cloudmarksmultiplatform.browse.DeviceMarks
+import to.sava.cloudmarksmultiplatform.browse.deviceMarksOf
 import to.sava.cloudmarksmultiplatform.operations.ItemRef
 import to.sava.cloudmarksmultiplatform.sync.counts
 import to.sava.cloudmarksmultiplatform.update.AppUpdater
@@ -171,12 +173,20 @@ fun CloudMarksApp(
     )
     CompositionLocalProvider(LocalFaviconSource provides controller.favicons) {
         ScaledDensity(state.displayScale) {
-            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+            CloudMarksTheme(dark = isSystemInDarkTheme()) {
                 Surface(modifier = Modifier.fillMaxSize().displayScaleWheel(controller)) {
                     CloudMarksScreen(state, controller, updater, onReadyToExit, searchShortcut, panes, Modifier.safeDrawingPadding())
                 }
             }
         }
+    }
+}
+
+/** [content] を、[dark] なら暗いテーマの、そうでなければ明るいテーマの、画面の色と端末の色の組（[LocalDeviceColors]）で描く。 */
+@Composable
+private fun CloudMarksTheme(dark: Boolean, content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
+        CompositionLocalProvider(LocalDeviceColors provides if (dark) DARK_DEVICE_COLORS else LIGHT_DEVICE_COLORS, content = content)
     }
 }
 
@@ -198,12 +208,14 @@ private fun updateActionsOf(updater: AppUpdater?, canApply: Boolean, onReadyToEx
  *
  * @property foldersContainingLastOpenedItem ルートフォルダから最後に開いた項目が入っているフォルダまでのフォルダ。ルートフォルダは含まない
  * （[BrowseState.foldersContainingItem]）。ツリーの行とリストの子のフォルダの行の強調に使う
+ * @property deviceMarks ほかの端末の目印。項目の行のラベルと、ツリーの行とリストの子のフォルダの行の丸に使う
  * @property shareActions 項目をほかのアプリで開く操作と共有する操作の入口。できないプラットフォームでは null
  * @property searchShortcut 検索を開くキーの操作（[CloudMarksApp] の同じ名前の引数）。無ければ null
  */
 private data class MainScreenContent(
     val state: AppState,
     val foldersContainingLastOpenedItem: Set<String>,
+    val deviceMarks: DeviceMarks,
     val panes: MainPaneState,
     val operations: OperationActions,
     val browserActions: BrowserActions,
@@ -245,6 +257,7 @@ private fun rememberMainScreenParts(controller: CloudMarksController): MainScree
                 FolderTreePane(
                     browse = content.state.browse,
                     foldersContainingLastOpenedItem = content.foldersContainingLastOpenedItem,
+                    deviceMarks = content.deviceMarks,
                     listState = content.panes.treeListState,
                     actions = content.operations,
                     browserActions = content.browserActions,
@@ -260,6 +273,7 @@ private fun rememberMainScreenParts(controller: CloudMarksController): MainScree
                     SearchResultsPane(
                         browse = content.state.browse,
                         lastOpenedItemId = content.state.lastOpenedItem?.itemId,
+                        deviceMarks = content.deviceMarks,
                         listState = content.panes.searchResultListState,
                         actions = content.operations,
                         browserActions = content.browserActions,
@@ -275,6 +289,7 @@ private fun rememberMainScreenParts(controller: CloudMarksController): MainScree
                         browse = content.state.browse,
                         lastOpenedItemId = content.state.lastOpenedItem?.itemId,
                         foldersContainingLastOpenedItem = content.foldersContainingLastOpenedItem,
+                        deviceMarks = content.deviceMarks,
                         listState = content.panes.itemListState,
                         lastOpenedItemScrolled = content.panes.lastOpenedItemScrolled,
                         actions = content.operations,
@@ -350,18 +365,25 @@ private fun CloudMarksScreen(
     }
     val canApplyUpdate = !state.write.writing
     val updateActions = remember(updater, canApplyUpdate, onReadyToExit) { updateActionsOf(updater, canApplyUpdate, onReadyToExit) }
+    val deviceActions = remember(controller) {
+        DeviceActions(onNameChange = controller::setDeviceName, onColorChange = controller::setDeviceColor, onDelete = controller::deleteDevice)
+    }
     val parts = rememberMainScreenParts(controller)
     // ツリーとリストが、状態が替わるたびに描き直されないよう、決めるのに使うものが替わったときだけ求め直す
+    // （最後に開いた項目は、開いた日時だけが替わっても求め直さない）
     val browse = state.browse
+    val lastOpenedItemId = state.lastOpenedItem?.itemId
+    val lastOpenedFolderId = state.lastOpenedItem?.folderId
     val foldersContainingLastOpenedItem =
-        remember(state.lastOpenedItem, browse.tree, browse.folderReads, browse.pendingDeletes) {
-            state.lastOpenedItem
-                ?.let { opened -> browse.foldersContainingItem(opened.itemId, opened.folderId) }
-                .orEmpty()
+        remember(lastOpenedItemId, lastOpenedFolderId, browse.tree, browse.folderReads, browse.pendingDeletes) {
+            lastOpenedItemId?.let { browse.foldersContainingItem(it, lastOpenedFolderId) }.orEmpty()
         }
+    val deviceMarks =
+        remember(state.devices.others, browse.tree, browse.folderReads, browse.pendingDeletes) { browse.deviceMarksOf(state.devices.others) }
     val content = MainScreenContent(
         state,
         foldersContainingLastOpenedItem,
+        deviceMarks,
         panes,
         operations,
         browserActions,
@@ -393,6 +415,7 @@ private fun CloudMarksScreen(
                         settings = state.settings,
                         displayScale = state.displayScale,
                         tabLoading = state.tabLoading.takeIf { state.opensMultipleItems },
+                        devices = state.devices,
                         canRestore = state.canRestore,
                         update = updater?.let { it.state.collectAsState().value },
                         onEdit = controller::editSettings,
@@ -400,6 +423,7 @@ private fun CloudMarksScreen(
                         onCreateManifest = controller::createManifest,
                         onDisplayScaleChange = controller::setDisplayScale,
                         onTabLoadingChange = controller::setTabLoading,
+                        deviceActions = deviceActions,
                         onOpenRevisions = controller::openRevisions,
                         updateActions = updateActions,
                     )
@@ -623,8 +647,8 @@ private fun PaneDivider(onDrag: (Dp) -> Unit, modifier: Modifier = Modifier) {
 
 /**
  * メインの画面の、AppBar の下に並べる帯。マニフェストを読んだ様子（[BrowseBanners]）と、操作を書いた様子（[WriteBanner]）と、
- * 溜めた削除があること（[PendingDeletesBanner]）と、項目をブラウザで開こうとして伝えること（[AppState.browserNotice]。
- * [CLOSE_LABEL] を押すと閉じる）と、[updater] があれば、前の起動で更新を適用できなかったこと（[UpdateApplyFailedBanner]）。
+ * 溜めた削除があること（[PendingDeletesBanner]）と、項目をブラウザで開こうとして伝えること（[AppState.browserNotice]）と、
+ * 端末ファイルを書けなかったことと読めなかったこと（[AppState.devices]。どちらも [CLOSE_LABEL] を押すと閉じる）と、[updater] があれば、前の起動で更新を適用できなかったこと（[UpdateApplyFailedBanner]）。
  */
 @Composable
 private fun MainBanners(state: AppState, controller: CloudMarksController, updater: AppUpdater?) {
@@ -632,6 +656,8 @@ private fun MainBanners(state: AppState, controller: CloudMarksController, updat
     WriteBanner(state.write, onDismissOutcome = controller::dismissWriteOutcome)
     PendingDeletesBanner(state.browse.pendingDeletes.size)
     state.browserNotice?.let { Banner(describeBrowserNotice(it), onDismiss = controller::dismissBrowserNotice) }
+    state.devices.writeFailure?.let { Banner(describeDeviceWriteFailure(it), onDismiss = controller::dismissDeviceWriteFailure) }
+    state.devices.readFailure?.let { Banner(describeDeviceReadFailure(it), onDismiss = controller::dismissDeviceReadFailure) }
     updater?.let { UpdateApplyFailedBanner(it) }
 }
 

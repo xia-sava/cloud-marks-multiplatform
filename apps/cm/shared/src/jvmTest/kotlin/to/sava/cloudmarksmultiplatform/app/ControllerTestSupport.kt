@@ -22,8 +22,11 @@ import to.sava.cloudmarksmultiplatform.settings.SETTINGS
 import to.sava.cloudmarksmultiplatform.settings.SecretProtector
 import to.sava.cloudmarksmultiplatform.settings.SettingsFile
 import to.sava.cloudmarksmultiplatform.settings.SettingsWriteResult
+import to.sava.cloudmarksmultiplatform.storage.devicesKeyPrefix
 import to.sava.cloudmarksmultiplatform.storage.itemsFileKey
 import to.sava.cloudmarksmultiplatform.storage.manifestKey
+import to.sava.cloudmarksmultiplatform.storage.truncatedToMilliseconds
+import to.sava.cloudmarksmultiplatform.sync.FixedClock
 import to.sava.cloudmarksmultiplatform.sync.InMemorySyncCache
 import to.sava.cloudmarksmultiplatform.sync.ROOT_ID
 import to.sava.cloudmarksmultiplatform.sync.ROOT_ITEMS
@@ -39,6 +42,12 @@ internal const val CLOSED = "closed"
 
 /** 起きたことの記録（ControllerFixture.events）の、止めた GET かバージョンの一覧が取り消されたこと。 */
 internal const val CANCELLED = "cancelled"
+
+/** フィクスチャのコントローラに渡す、端末の名前の既定。 */
+internal const val DEFAULT_DEVICE_NAME = "TEST-PC"
+
+/** フィクスチャの時計が [FixedClock] のときに、項目を開いた日時。 */
+internal val OPENED_AT: Instant = FixedClock.now().truncatedToMilliseconds()
 
 /** 差し替えられる端末の時計。[now] が返す時刻を [current] で替える。 */
 internal class TestClock(var current: Instant) : Clock {
@@ -56,7 +65,8 @@ internal class TestClock(var current: Instant) : Clock {
  * @param ioDispatcher コントローラが、設定のファイルの読み書きなどに使う
  * @param temporaryFolder この中に、フィクスチャごとに新しいディレクトリを作る
  * @param deletesStaleFiles コントローラが古いファイルの削除を行うか
- * @param clock 古いファイルの削除の経過を測る時計
+ * @param deletesDeviceFiles コントローラが、ほかの端末の端末ファイルを消せるか
+ * @param clock 古いファイルの削除の経過を測り、項目を開いた日時を取る時計
  * @param directory ファイルを置くディレクトリ。前のフィクスチャと同じものを渡すと、そのファイルを読むコントローラを作り直せる。
  * 渡さなければ、[temporaryFolder] の中に新しく作る
  * @param browserOpener コントローラが項目をブラウザで開く仕組み。ブラウザを起動せず、頼まれたことを記録する
@@ -70,6 +80,7 @@ internal class ControllerFixture(
     temporaryFolder: TemporaryFolder,
     val protector: SecretProtector = FakeSecretProtector(),
     deletesStaleFiles: Boolean = false,
+    deletesDeviceFiles: Boolean = false,
     clock: Clock = Clock.System,
     val directory: Path = temporaryFolder.newFolder().toPath(),
     val browserOpener: FakeBrowserOpener = FakeBrowserOpener(),
@@ -85,6 +96,7 @@ internal class ControllerFixture(
         temporaryFolder: TemporaryFolder,
         protector: SecretProtector = FakeSecretProtector(),
         deletesStaleFiles: Boolean = false,
+        deletesDeviceFiles: Boolean = false,
         clock: Clock = Clock.System,
         directory: Path = temporaryFolder.newFolder().toPath(),
         browserOpener: FakeBrowserOpener = FakeBrowserOpener(),
@@ -96,6 +108,7 @@ internal class ControllerFixture(
         temporaryFolder = temporaryFolder,
         protector = protector,
         deletesStaleFiles = deletesStaleFiles,
+        deletesDeviceFiles = deletesDeviceFiles,
         clock = clock,
         directory = directory,
         browserOpener = browserOpener,
@@ -149,6 +162,8 @@ internal class ControllerFixture(
         scope = scope,
         storageChanges = storageChanges,
         deletesStaleFiles = deletesStaleFiles,
+        deletesDeviceFiles = deletesDeviceFiles,
+        defaultDeviceName = DEFAULT_DEVICE_NAME,
         browserOpener = browserOpener,
         itemSharer = itemSharer,
         favicons = favicons,
@@ -193,6 +208,10 @@ internal class ControllerFixture(
         return gate
     }
 }
+
+/** [ControllerFixture.store] が受けた、マニフェストと項目ファイルへのリクエスト。受けた順。端末ファイルへのものは含めない。 */
+internal val ControllerFixture.treeRequests: List<FakeObjectStore.Request>
+    get() = store.requests.filterNot { it.key.startsWith(devicesKeyPrefix(store.prefix)) }
 
 /** フィクスチャに渡した、項目をほかのアプリで開く仕組みと共有する仕組み。渡していなければ失敗する。 */
 internal val ControllerFixture.sharer: FakeItemSharer get() = checkNotNull(itemSharer)

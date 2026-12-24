@@ -14,6 +14,21 @@ import kotlin.time.Instant
 private const val FORBIDDEN_DETAIL = "HTTP 403"
 
 /**
+ * 一覧の結果のうち、読めなかったものを失敗にする。
+ *
+ * `403` は [SyncFailure.Forbidden]、結果が不明なものは [SyncFailure.Unreachable]、そのほかの失敗は [SyncFailure.Other]。
+ *
+ * @throws IllegalArgumentException [result] が [ListObjectsResult.Listed] のとき
+ */
+internal fun listFailureOf(result: ListObjectsResult): SyncFailure =
+    when (result) {
+        ListObjectsResult.Forbidden -> SyncFailure.Forbidden
+        is ListObjectsResult.Unknown -> SyncFailure.Unreachable(result.detail)
+        is ListObjectsResult.Failed -> SyncFailure.Other(result.detail)
+        is ListObjectsResult.Listed -> throw IllegalArgumentException("読めなかった一覧の結果でない")
+    }
+
+/**
  * マニフェストから参照されなくなった項目ファイルを消す。手順は `docs/storage-format.md` の「古いファイルの削除」のとおり。
  *
  * マニフェストはローカルキャッシュを使わずに GET し、読み書きできるもののときだけ続ける。
@@ -37,9 +52,8 @@ internal class StaleFileDeleter(
         }
         return when (val listed = store.list(foldersKeyPrefix(store.prefix))) {
             is ListObjectsResult.Listed -> deleteStale(manifest, listed.objects, listed.serverTime)
-            ListObjectsResult.Forbidden -> DeleteStaleFilesResult.Failed(SyncFailure.Forbidden)
-            is ListObjectsResult.Unknown -> DeleteStaleFilesResult.Failed(SyncFailure.Unreachable(listed.detail))
-            is ListObjectsResult.Failed -> DeleteStaleFilesResult.Failed(SyncFailure.Other(listed.detail))
+            ListObjectsResult.Forbidden, is ListObjectsResult.Unknown, is ListObjectsResult.Failed ->
+                DeleteStaleFilesResult.Failed(listFailureOf(listed))
         }
     }
 

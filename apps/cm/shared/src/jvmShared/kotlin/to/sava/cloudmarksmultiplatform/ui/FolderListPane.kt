@@ -59,6 +59,8 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import to.sava.cloudmarksmultiplatform.browse.BrowseState
+import to.sava.cloudmarksmultiplatform.browse.DeviceMark
+import to.sava.cloudmarksmultiplatform.browse.DeviceMarks
 import to.sava.cloudmarksmultiplatform.browse.DropLine
 import to.sava.cloudmarksmultiplatform.browse.DropRow
 import to.sava.cloudmarksmultiplatform.browse.MoveDrop
@@ -101,6 +103,8 @@ private const val STATUS_KEY = "status"
  * 選んでいる項目の行と、最後に開いた項目（[lastOpenedItemId]）の行は、それぞれ違う色で強調する。最後に開いた項目を選んでいれば、
  * 選んでいる行の色にする。子のフォルダの行のうち、ルートフォルダから最後に開いた項目が入っているフォルダまでのフォルダ
  * （[foldersContainingLastOpenedItem]）の行は、最後に開いた項目の行と同じ色で強調する。
+ * ほかの端末が最後に開いた項目の行には、右端に、その端末の色と名前のラベル（[DeviceLabels]）を出す。子のフォルダの行のうち、
+ * ルートフォルダからその項目が入っているフォルダまでのフォルダの行には、件数の左に、その端末の色の丸（[DeviceDots]）を出す（[deviceMarks]）。
  * 右端に縦のスクロールバー（[ListVerticalScrollbar]）を出す。
  * 読み込み中・壊れている・空を見せる。
  *
@@ -127,9 +131,10 @@ private const val STATUS_KEY = "status"
  *
  * @param lastOpenedItemId 最後に開いた項目の ID（[to.sava.cloudmarksmultiplatform.app.AppState.lastOpenedItem] の
  * [to.sava.cloudmarksmultiplatform.app.LastOpenedItem.itemId]）。開いているフォルダの項目に無ければ、どの項目の行も強調しない。
- * 覚えていなければ null
+ * まだ何も開いていなければ null
  * @param foldersContainingLastOpenedItem ルートフォルダから最後に開いた項目が入っているフォルダまでのフォルダ。ルートフォルダは含まない
  * （[BrowseState.foldersContainingItem]）
+ * @param deviceMarks ほかの端末の目印
  * @param listState スクロール位置。フォルダを替えたら、呼ぶ側が新しいものを渡す
  * @param lastOpenedItemScrolled 最後に開いた項目の行までのスクロールを、このフォルダで行うかを決め終えたか（スクロールしなかったときも
  * 含む）。決め終えたとき、この関数が真に書き換える。フォルダを替えたら、呼ぶ側が新しいもの（偽）を渡す。リストを出し直しても
@@ -149,6 +154,7 @@ internal fun FolderListPane(
     browse: BrowseState,
     lastOpenedItemId: String?,
     foldersContainingLastOpenedItem: Set<String>,
+    deviceMarks: DeviceMarks,
     listState: LazyListState,
     lastOpenedItemScrolled: MutableState<Boolean>,
     actions: OperationActions,
@@ -219,6 +225,7 @@ internal fun FolderListPane(
                     count = browse.itemCountWithDescendantsOf(folder.id),
                     directCount = browse.itemCountOf(folder.id),
                     containsLastOpenedItem = folder.id in foldersContainingLastOpenedItem,
+                    deviceMarks = deviceMarks.ofFolder(folder.id),
                     mark = markOf(DropRow.ListFolder(folder.id)),
                     actions = actions,
                     browserActions = browserActions,
@@ -245,6 +252,7 @@ internal fun FolderListPane(
                                     item = item,
                                     browse = browse,
                                     lastOpened = item.id == lastOpenedItemId,
+                                    deviceMarks = deviceMarks.ofItem(item.id),
                                     line = markOf(DropRow.ListItem(item.id))?.line,
                                     actions = actions,
                                     browserActions = browserActions,
@@ -337,6 +345,7 @@ private fun dropRowOf(key: Any): DropRow? {
  * @param directCount フォルダの直下の項目の数。溜めた削除の項目は数えない。フォルダのメニューの、ブラウザで開く行に使う
  * @param containsLastOpenedItem ルートフォルダから最後に開いた項目が入っているフォルダまでのフォルダの行か。そうなら、ドラッグして移すものの
  * 落とす先でなければ、最後に開いた項目の行と同じ色で強調する
+ * @param deviceMarks 最後に開いた項目がこのフォルダの中にあるほかの端末の目印。件数の左に、丸（[DeviceDots]）で出す
  * @param mark ドラッグして移すものの落とす先のうち、この行を見せ方に使うもの。中へ移すなら行を強調し、並べ替えるならその端に線を引く。
  * 無ければ null
  */
@@ -346,6 +355,7 @@ private fun ChildFolderRow(
     count: Int,
     directCount: Int,
     containsLastOpenedItem: Boolean,
+    deviceMarks: List<DeviceMark>,
     mark: MoveDrop?,
     actions: OperationActions,
     browserActions: BrowserActions,
@@ -382,6 +392,10 @@ private fun ChildFolderRow(
                 Spacer(Modifier.width(LIST_ICON_GAP))
                 ScrollableLine(folder.name, MaterialTheme.typography.bodyLarge, Modifier.weight(1f))
                 Spacer(Modifier.width(LIST_ICON_GAP))
+                if (deviceMarks.isNotEmpty()) {
+                    DeviceDots(deviceMarks)
+                    Spacer(Modifier.width(LIST_ICON_GAP))
+                }
                 Text(
                     text = "$count 件",
                     style = MaterialTheme.typography.bodySmall,
@@ -492,6 +506,7 @@ internal class RepeatedOpenFilter(private val timeoutMillis: Long) {
  *
  * @param browse メインの画面の状態。選んでいる項目と、移す項目（ドラッグして移す項目 [draggedItems] と、移動先を選ぶダイアログ）に使う
  * @param lastOpened 最後に開いた項目か
+ * @param deviceMarks この項目を最後に開いたほかの端末の目印
  * @param line ドラッグして移すものを並べ替える位置の、この行に引く線。無ければ null
  * @param shareActions 項目をほかのアプリで開く操作と共有する操作の入口。できないプラットフォームでは null で、長押しのメニューに
  * それらの行を出さない
@@ -504,6 +519,7 @@ private fun FolderItemRow(
     item: Item,
     browse: BrowseState,
     lastOpened: Boolean,
+    deviceMarks: List<DeviceMark>,
     line: DropLine?,
     actions: OperationActions,
     browserActions: BrowserActions,
@@ -519,6 +535,7 @@ private fun FolderItemRow(
         item = item,
         selected = selected,
         lastOpened = lastOpened,
+        deviceMarks = deviceMarks,
         clickOf = { press, longPress -> itemClickOf(press, longPress, hasSelection, touchScreen) },
         onClick = onClick,
         onMenuPress = {
@@ -565,6 +582,7 @@ private fun FolderItemRow(
 /**
  * 項目の行。左に favicon（[ItemFavicon]）を置き、その右にタイトルとその右の URL を 1 行に並べ、折り返さずに、横へずらして見られるようにする。
  * favicon を置く場所はフォルダの行のアイコンと同じ幅で、タイトルの始まりをフォルダの名前の始まりと揃える。favicon は、ずらしても動かない。
+ * 右端に、この項目を最後に開いたほかの端末のラベル（[DeviceLabels]）を置く。ラベルも、ずらしても動かない。
  * [caption] があれば、タイトルの始まりに揃えて、その下に小さく 1 行で出す。
  * 開いているフォルダのリストの行（[FolderItemRow]）と、検索の結果の行（`SearchResultsPane.kt` の `SearchResultRow`）が使う。
  * 項目の上では、ポインターを指の形にする。
@@ -581,6 +599,7 @@ private fun FolderItemRow(
  *
  * @param selected 選んでいるか。そうなら、行を強調する
  * @param lastOpened 最後に開いた項目か。そうなら、選んでいなければ、選んでいる行と違う色で控えめに強調する
+ * @param deviceMarks この項目を最後に開いたほかの端末の目印
  * @param clickOf 押したときの様子（ポインターで押していなければ null）と長押しかから、することを決める。マウスのクリックは、
  * 押していた時間によらず長押しでないとして渡す
  * @param onClick 押したときにすること（[ItemClick.Menu] を除く）を受け取る
@@ -596,6 +615,7 @@ internal fun ItemRow(
     item: Item,
     selected: Boolean,
     lastOpened: Boolean,
+    deviceMarks: List<DeviceMark>,
     clickOf: (press: PointerPress?, longPress: Boolean) -> ItemClick,
     onClick: (ItemClick) -> Unit,
     onMenuPress: () -> Unit,
@@ -675,6 +695,10 @@ internal fun ItemRow(
                                 maxLines = 1,
                                 modifier = Modifier.alignByBaseline(),
                             )
+                        }
+                        if (deviceMarks.isNotEmpty()) {
+                            Spacer(Modifier.width(LIST_ICON_GAP))
+                            DeviceLabels(deviceMarks)
                         }
                     }
                     caption?.let {

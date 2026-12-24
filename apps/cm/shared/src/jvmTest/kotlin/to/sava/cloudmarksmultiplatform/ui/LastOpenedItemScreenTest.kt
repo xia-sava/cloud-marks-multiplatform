@@ -135,14 +135,14 @@ class LastOpenedItemScreenTest {
         treeRow(ROOT_FOLDER_LABEL).performMouseInput { click() }
         moveMouseToBlank()
 
-        assertEquals(LastOpenedItem(item(3).id, FOLDER_A), fixture.state.lastOpenedItem)
+        assertEquals(LastOpenedItem(item(3).id, FOLDER_A), fixture.state.lastOpenedItem?.copy(openedAt = null))
         assertNotEquals(plainTree, treeRowBackground("A"))
         assertNotEquals(plainList, listFolderRowBackground("A"))
 
         itemRow(1).performMouseInput { click() }
         moveMouseToBlank()
 
-        assertEquals(LastOpenedItem(item(1).id, ROOT_ID), fixture.state.lastOpenedItem)
+        assertEquals(LastOpenedItem(item(1).id, ROOT_ID), fixture.state.lastOpenedItem?.copy(openedAt = null))
         assertEquals(plainTree, treeRowBackground("A"))
         assertEquals(plainList, listFolderRowBackground("A"))
     }

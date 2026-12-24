@@ -57,6 +57,9 @@ sealed interface PutCondition {
 
     /** `If-None-Match: *`。オブジェクトが無いときだけ書く。 */
     data object IfNoneMatchAny : PutCondition
+
+    /** 条件を付けない。オブジェクトがあってもなくても書く。書き手が 1 つに決まっているキー（端末ファイル）だけに使う。 */
+    data object Unconditional : PutCondition
 }
 
 /**

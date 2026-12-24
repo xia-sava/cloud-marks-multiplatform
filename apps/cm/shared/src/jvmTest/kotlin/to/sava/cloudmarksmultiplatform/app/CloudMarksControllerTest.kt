@@ -150,6 +150,8 @@ class CloudMarksControllerTest {
             updatedBy = "desktop",
             storageChanges = { emptyFlow() },
             deletesStaleFiles = false,
+            deletesDeviceFiles = false,
+            defaultDeviceName = DEFAULT_DEVICE_NAME,
             browserOpener = { FakeBrowserOpener() },
             itemSharer = null,
             scope = backgroundScope,
@@ -183,6 +185,8 @@ class CloudMarksControllerTest {
             updatedBy = "desktop",
             storageChanges = { emptyFlow() },
             deletesStaleFiles = false,
+            deletesDeviceFiles = false,
+            defaultDeviceName = DEFAULT_DEVICE_NAME,
             browserOpener = { FakeBrowserOpener() },
             itemSharer = null,
             scope = backgroundScope,
@@ -251,7 +255,7 @@ class CloudMarksControllerTest {
         // ほかの書き手が A の中身を替え、古いファイルは古いファイルの削除で消えた
         fixture.store.replaceItemsAsOtherWriter(FOLDER_A, newFileId, newItems)
         fixture.store.remove(oldKey)
-        val requestsBefore = fixture.store.requests.size
+        val requestsBefore = fixture.treeRequests.size
 
         fixture.controller.openFolder(FOLDER_A)
         runCurrent()
@@ -267,7 +271,7 @@ class CloudMarksControllerTest {
                 Request.Get(manifestKey(fixture.store.prefix), ifNoneMatch = eTag),
                 Request.Get(fixture.itemsKey(FOLDER_A, newFileId), ifNoneMatch = null),
             ),
-            fixture.store.requests.drop(requestsBefore),
+            fixture.treeRequests.drop(requestsBefore),
         )
     }
 
@@ -284,7 +288,7 @@ class CloudMarksControllerTest {
         val eTag = assertNotNull(fixture.state.browse.tree).eTag
         val key = fixture.itemsKey(FOLDER_A, A_FILE_ID)
         fixture.store.remove(key)
-        val requestsBefore = fixture.store.requests.size
+        val requestsBefore = fixture.treeRequests.size
 
         fixture.controller.openFolder(FOLDER_A)
         runCurrent()
@@ -295,13 +299,13 @@ class CloudMarksControllerTest {
             Request.Get(key, ifNoneMatch = null),
             Request.Get(manifestKey(fixture.store.prefix), ifNoneMatch = eTag),
         )
-        assertEquals(expectedRequests, fixture.store.requests.drop(requestsBefore))
+        assertEquals(expectedRequests, fixture.treeRequests.drop(requestsBefore))
 
         fixture.controller.back()
         fixture.controller.openFolder(FOLDER_A)
         runCurrent()
 
-        assertEquals(expectedRequests, fixture.store.requests.drop(requestsBefore))
+        assertEquals(expectedRequests, fixture.treeRequests.drop(requestsBefore))
     }
 
     // 項目ファイルの 404 のあとのマニフェストの読み直しが失敗したら、ツリーを残して失敗を持ち、そのフォルダは読めなかったとする。
@@ -382,12 +386,12 @@ class CloudMarksControllerTest {
         fixture.controller.openFolder(FOLDER_A)
         runCurrent()
         val eTag = assertNotNull(fixture.state.browse.tree).eTag
-        val requestsBefore = fixture.store.requests.size
+        val requestsBefore = fixture.treeRequests.size
 
         fixture.controller.reload()
         runCurrent()
 
-        assertEquals(listOf(Request.Get(manifestKey(fixture.store.prefix), ifNoneMatch = eTag)), fixture.store.requests.drop(requestsBefore))
+        assertEquals(listOf(Request.Get(manifestKey(fixture.store.prefix), ifNoneMatch = eTag)), fixture.treeRequests.drop(requestsBefore))
         assertEquals(FOLDER_A, fixture.state.browse.currentFolderId)
         assertEquals(FolderReadResult.Loaded(A_ITEMS), fixture.state.browse.currentItems)
         assertFalse(fixture.state.browse.loading)

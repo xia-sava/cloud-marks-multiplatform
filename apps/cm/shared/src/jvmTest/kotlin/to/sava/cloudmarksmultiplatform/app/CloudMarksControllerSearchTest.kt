@@ -29,6 +29,7 @@ import to.sava.cloudmarksmultiplatform.storage.itemsFileKey
 import to.sava.cloudmarksmultiplatform.sync.A_FILE_ID
 import to.sava.cloudmarksmultiplatform.sync.A_ITEMS
 import to.sava.cloudmarksmultiplatform.sync.FOLDER_A
+import to.sava.cloudmarksmultiplatform.sync.FixedClock
 import to.sava.cloudmarksmultiplatform.sync.FolderReadResult
 import to.sava.cloudmarksmultiplatform.sync.ROOT_ID
 import to.sava.cloudmarksmultiplatform.sync.ROOT_ITEMS
@@ -70,6 +71,9 @@ private val THREE_A_ITEMS = listOf(item(3), item(4), item(5))
 /** 開いているフォルダでないフォルダ A の、真ん中の項目。 */
 private val A_MIDDLE = ItemRef(FOLDER_A, item(4).id)
 
+/** [A_MIDDLE] を開いたときの、最後に開いた項目。 */
+private val A_MIDDLE_OPENED = LastOpenedItem(A_MIDDLE.itemId, A_MIDDLE.folderId, OPENED_AT)
+
 /** [initialManifest] のルートフォルダの子に、[EXTRA_FOLDERS] を足したもの。ルートフォルダ → A、B、C1〜C6。 */
 private fun manifestWithExtraFolders(): Manifest =
     initialManifest().let { manifest ->
@@ -109,7 +113,7 @@ class CloudMarksControllerSearchTest {
      * [arrange] は起動の前に走らせる。
      */
     private fun TestScope.started(arrange: (ControllerFixture) -> Unit = {}): ControllerFixture {
-        val fixture = ControllerFixture(this, temporaryFolder, itemSharer = FakeItemSharer())
+        val fixture = ControllerFixture(this, temporaryFolder, itemSharer = FakeItemSharer(), clock = FixedClock)
         fixture.store.seedWithExtraFolders()
         fixture.storeSettings()
         arrange(fixture)
@@ -558,7 +562,7 @@ class CloudMarksControllerSearchTest {
                     fixture.browserOpener.opened,
                     name,
                 )
-                assertEquals(LastOpenedItem(middle.id, FOLDER_A), fixture.state.lastOpenedItem, name)
+                assertEquals(A_MIDDLE_OPENED, fixture.state.lastOpenedItem, name)
             },
             RefCase("指定したブラウザで開く", act = { it.openItem(A_MIDDLE, FIREFOX) }) { fixture, name ->
                 assertEquals(
@@ -566,7 +570,7 @@ class CloudMarksControllerSearchTest {
                     fixture.browserOpener.opened,
                     name,
                 )
-                assertEquals(LastOpenedItem(middle.id, FOLDER_A), fixture.state.lastOpenedItem, name)
+                assertEquals(A_MIDDLE_OPENED, fixture.state.lastOpenedItem, name)
             },
             RefCase("タイトルを変える", act = { it.renameItem(A_MIDDLE, "renamed") }) { fixture, name ->
                 assertEquals(listOf(THREE_A_ITEMS[0], middle.copy(title = "renamed"), THREE_A_ITEMS[2]), fixture.storedItems(FOLDER_A), name)
@@ -574,7 +578,7 @@ class CloudMarksControllerSearchTest {
             },
             RefCase("ほかのアプリで開く", act = { it.openItemInOtherApp(A_MIDDLE) }) { fixture, name ->
                 assertEquals(listOf(middle.url), fixture.sharer.openedUrls, name)
-                assertEquals(LastOpenedItem(middle.id, FOLDER_A), fixture.state.lastOpenedItem, name)
+                assertEquals(A_MIDDLE_OPENED, fixture.state.lastOpenedItem, name)
             },
             RefCase("共有する", act = { it.shareItem(A_MIDDLE) }) { fixture, name ->
                 assertEquals(listOf(middle.url to middle.title), fixture.sharer.shared, name)

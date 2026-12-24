@@ -3,6 +3,8 @@ package to.sava.cloudmarksmultiplatform.app
 import to.sava.cloudmarksmultiplatform.browse.BrowseState
 import to.sava.cloudmarksmultiplatform.operations.toTreeState
 import to.sava.cloudmarksmultiplatform.sync.LoadedTree
+import to.sava.cloudmarksmultiplatform.sync.SyncFailure
+import to.sava.cloudmarksmultiplatform.sync.TreeReadResult
 import to.sava.cloudmarksmultiplatform.sync.initialManifest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -34,5 +36,23 @@ class AppStateTest {
             Triple("マニフェストを作っている最中", idle.copy(settings = idle.settings.copy(status = SettingsStatus.CreatingManifest)), false),
         )
         cases.forEach { (name, state, expected) -> assertEquals(expected, state.canRestore, name) }
+    }
+
+    // 端末ファイルを書いてよいのは、読み書きできるツリーを一度でも読めていて、読むだけのものでないとき。
+    // 操作を書いている最中か、読んでいる最中か、そのあとの読み直しに失敗したかにはよらない
+    @Test
+    fun canWriteDeviceFileRequiresWritableTree() {
+        val idle = idleSettingsState()
+        val failed = TreeReadResult.Failed(SyncFailure.Forbidden)
+        val cases: List<Triple<String, AppState, Boolean>> = listOf(
+            Triple("何もしていない", idle, true),
+            Triple("操作を書いている最中", idle.copy(write = WriteState(writing = true)), true),
+            Triple("マニフェストを読んでいる最中", idle.copy(browse = idle.browse.startLoading()), true),
+            Triple("読み直しに失敗した", idle.copy(browse = idle.browse.withTreeRead(failed)), true),
+            Triple("一度も読めていない", idle.copy(browse = BrowseState()), false),
+            Triple("初めての読み込みに失敗した", idle.copy(browse = BrowseState().withTreeRead(failed)), false),
+            Triple("読むだけのツリー", idle.copy(browse = idle.browse.copy(readOnly = true)), false),
+        )
+        cases.forEach { (name, state, expected) -> assertEquals(expected, state.canWriteDeviceFile, name) }
     }
 }

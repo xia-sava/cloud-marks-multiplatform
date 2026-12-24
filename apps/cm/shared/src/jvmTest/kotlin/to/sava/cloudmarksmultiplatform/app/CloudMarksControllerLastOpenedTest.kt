@@ -16,6 +16,7 @@ import to.sava.cloudmarksmultiplatform.browser.ItemShareResult
 import to.sava.cloudmarksmultiplatform.operations.ItemRef
 import to.sava.cloudmarksmultiplatform.sync.A_ITEMS
 import to.sava.cloudmarksmultiplatform.sync.FOLDER_A
+import to.sava.cloudmarksmultiplatform.sync.FixedClock
 import to.sava.cloudmarksmultiplatform.sync.FolderReadResult
 import to.sava.cloudmarksmultiplatform.sync.ROOT_ID
 import to.sava.cloudmarksmultiplatform.sync.ROOT_ITEMS
@@ -28,12 +29,17 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
 
 /** 記録のファイルにある、最後に開いた項目。無ければ null。 */
 private fun ControllerFixture.recordedLastOpened(): LastOpenedItem? = LastOpenedItemFile(appFiles.lastOpenedItemFile) {}.read()
 
+/** 項目 [itemId] を、フォルダ [folderId] で [OPENED_AT] に開いたときの、最後に開いた項目。 */
+private fun openedIn(folderId: String, itemId: String): LastOpenedItem = LastOpenedItem(itemId, folderId, OPENED_AT)
+
 /** ルートフォルダの項目 [index]（[ROOT_ITEMS]）を、ルートフォルダで開いたときの、最後に開いた項目。 */
-private fun openedInRoot(index: Int): LastOpenedItem = LastOpenedItem(ROOT_ITEMS[index].id, ROOT_ID)
+private fun openedInRoot(index: Int): LastOpenedItem = openedIn(ROOT_ID, ROOT_ITEMS[index].id)
 
 /**
  * 項目を開く 1 つの場合。
@@ -61,12 +67,14 @@ class CloudMarksControllerLastOpenedTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
 
-    /** マニフェストと保存済みの設定を置き、[arrange] のあとに起動したフィクスチャ。 */
+    /** マニフェストと保存済みの設定を置き、[arrange] のあとに起動したフィクスチャ。端末の時計は [clock]。 */
     private fun TestScope.started(
         browserOpener: FakeBrowserOpener = FakeBrowserOpener(),
+        clock: Clock = FixedClock,
         arrange: (ControllerFixture) -> Unit = {},
     ): ControllerFixture {
-        val fixture = ControllerFixture(this, temporaryFolder, browserOpener = browserOpener, itemSharer = FakeItemSharer())
+        val fixture =
+            ControllerFixture(this, temporaryFolder, browserOpener = browserOpener, itemSharer = FakeItemSharer(), clock = clock)
         fixture.store.seed()
         fixture.storeSettings()
         arrange(fixture)
@@ -75,7 +83,7 @@ class CloudMarksControllerLastOpenedTest {
         return fixture
     }
 
-    // 項目を 1 つだけ開けたら、その項目と、その項目が入っているフォルダを最後に開いた項目として覚え、記録のファイルに書く。開き方は、
+    // 項目を 1 つだけ開けたら、その項目と、その項目が入っているフォルダと、開いた日時を最後に開いた項目として覚え、記録のファイルに書く。開き方は、
     // 一覧の既定のブラウザ、ブラウザを調べずに開く既定のブラウザ、メニューで選んだブラウザ（項目、選んだ 1 つの項目、直下の項目が 1 つの
     // フォルダ）、ほかのアプリ。直下の項目が 1 つのフォルダは、開いているフォルダでなく、項目を読んでいないフォルダ
     @Test
@@ -90,7 +98,7 @@ class CloudMarksControllerLastOpenedTest {
             OpenCase("メニューで選んだブラウザ", open = { it.controller.openItem(rootItemRef(1), FIREFOX) }) to openedInRoot(1),
             OpenCase("選んだ 1 つの項目", open = selectingRootItem(1) { it.openSelectedItems(FIREFOX) }) to openedInRoot(1),
             OpenCase("直下の項目が 1 つのフォルダ", open = { it.controller.openFolderItems(FOLDER_A, CHROME) }) to
-                LastOpenedItem(A_ITEMS.single().id, FOLDER_A),
+                openedIn(FOLDER_A, A_ITEMS.single().id),
             OpenCase("ほかのアプリ", open = selectingRootItem(1) { it.openSelectedItemInOtherApp() }) to openedInRoot(1),
         )
         cases.forEach { (case, expected) ->
@@ -190,7 +198,25 @@ class CloudMarksControllerLastOpenedTest {
         assertEquals(openedInRoot(1), recreated.state.lastOpenedItem)
     }
 
-    // フォルダの ID を持たない記録の項目は、起動して読めた項目に見つかったら、そのフォルダを記録する
+    // 同じ項目を同じフォルダで開き直したときも、開いた日時を替え、記録のファイルにも書く
+    @Test
+    fun reopenedItemUpdatesOpenedAt() = runTest {
+        val clock = TestClock(FixedClock.now())
+        val fixture = started(clock = clock)
+        fixture.controller.openItem(rootItemRef(1))
+        runCurrent()
+        assertEquals(openedInRoot(1), fixture.state.lastOpenedItem)
+
+        clock.current += 5.minutes
+        fixture.controller.openItem(rootItemRef(1))
+        runCurrent()
+
+        val reopened = openedInRoot(1).copy(openedAt = OPENED_AT + 5.minutes)
+        assertEquals(reopened, fixture.state.lastOpenedItem)
+        assertEquals(reopened, fixture.recordedLastOpened())
+    }
+
+    // フォルダの ID も開いた日時も持たない記録の項目は、起動して読めた項目に見つかったら、そのフォルダを記録する。開いた日時は無いまま
     @Test
     fun recordWithoutFolderGetsFolderOfLoadedItem() = runTest {
         val fixture = started { fixture ->
@@ -198,11 +224,12 @@ class CloudMarksControllerLastOpenedTest {
             Files.writeString(fixture.appFiles.lastOpenedItemFile, """{"itemId":"${ROOT_ITEMS[1].id}"}""")
         }
 
-        assertEquals(openedInRoot(1), fixture.state.lastOpenedItem)
-        assertEquals(openedInRoot(1), fixture.recordedLastOpened())
+        val expected = openedInRoot(1).copy(openedAt = null)
+        assertEquals(expected, fixture.state.lastOpenedItem)
+        assertEquals(expected, fixture.recordedLastOpened())
     }
 
-    // 記録が壊れていれば、覚えていないものとして起動し、ログに書く。画面には何も出さない
+    // 記録が壊れていれば、まだ何も開いていないものとして起動し、ログに書く。画面には何も出さない
     @Test
     fun brokenRecordStartsWithoutLastOpened() = runTest {
         val fixture = started { fixture ->
@@ -240,8 +267,8 @@ class CloudMarksControllerLastOpenedTest {
         fixture.controller.moveItems(ROOT_ID, listOf(opened), FOLDER_A)
         runCurrent()
         assertEquals(WriteOutcome.Written, fixture.state.write.outcome)
-        assertEquals(LastOpenedItem(opened, FOLDER_A), fixture.state.lastOpenedItem)
-        assertEquals(LastOpenedItem(opened, FOLDER_A), fixture.recordedLastOpened())
+        assertEquals(openedIn(FOLDER_A, opened), fixture.state.lastOpenedItem)
+        assertEquals(openedIn(FOLDER_A, opened), fixture.recordedLastOpened())
 
         fixture.controller.openFolder(FOLDER_A)
         runCurrent()
@@ -250,8 +277,8 @@ class CloudMarksControllerLastOpenedTest {
         runCurrent()
         assertEquals(WriteOutcome.Written, fixture.state.write.outcome)
 
-        assertEquals(LastOpenedItem(opened, FOLDER_A), fixture.state.lastOpenedItem)
-        assertEquals(LastOpenedItem(opened, FOLDER_A), fixture.recordedLastOpened())
+        assertEquals(openedIn(FOLDER_A, opened), fixture.state.lastOpenedItem)
+        assertEquals(openedIn(FOLDER_A, opened), fixture.recordedLastOpened())
     }
 
     // ほかの書き手が最後に開いた項目を別のフォルダへ移したあと、読み直して元のフォルダに無くても、記録は替えない。
@@ -273,7 +300,7 @@ class CloudMarksControllerLastOpenedTest {
         fixture.controller.openFolder(FOLDER_A)
         runCurrent()
         assertIs<FolderReadResult.Loaded>(fixture.state.browse.currentItems)
-        assertEquals(LastOpenedItem(ROOT_ITEMS[1].id, FOLDER_A), fixture.state.lastOpenedItem)
-        assertEquals(LastOpenedItem(ROOT_ITEMS[1].id, FOLDER_A), fixture.recordedLastOpened())
+        assertEquals(openedIn(FOLDER_A, ROOT_ITEMS[1].id), fixture.state.lastOpenedItem)
+        assertEquals(openedIn(FOLDER_A, ROOT_ITEMS[1].id), fixture.recordedLastOpened())
     }
 }

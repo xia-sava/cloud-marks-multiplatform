@@ -49,6 +49,8 @@ class CloudMarksApplication : Application() {
             updatedBy = UPDATED_BY,
             storageChanges = { merge(foregroundReturns.returns, defaultNetworkAvailability(this)) },
             deletesStaleFiles = false,
+            deletesDeviceFiles = false,
+            defaultDeviceName = androidDeviceName(),
             browserOpener = { log -> androidBrowserOpener(this, log) },
             itemSharer = { log -> androidItemSharer(this, log) },
             scope = MainScope(),

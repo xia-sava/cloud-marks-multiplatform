@@ -15,6 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerType
 import to.sava.cloudmarksmultiplatform.browse.BrowseState
+import to.sava.cloudmarksmultiplatform.browse.DeviceMark
+import to.sava.cloudmarksmultiplatform.browse.DeviceMarks
 import to.sava.cloudmarksmultiplatform.browse.ItemSearchResult
 import to.sava.cloudmarksmultiplatform.browse.searchItems
 import to.sava.cloudmarksmultiplatform.browse.searchTerms
@@ -40,7 +42,8 @@ private fun resultKeyOf(ref: ItemRef): String = "${ref.folderId}/${ref.itemId}"
  * 右端に縦のスクロールバー（[ListVerticalScrollbar]）を出す。
  *
  * @param lastOpenedItemId 最後に開いた項目の ID（[to.sava.cloudmarksmultiplatform.app.AppState.lastOpenedItem] の
- * [to.sava.cloudmarksmultiplatform.app.LastOpenedItem.itemId]）。覚えていなければ null
+ * [to.sava.cloudmarksmultiplatform.app.LastOpenedItem.itemId]）。まだ何も開いていなければ null
+ * @param deviceMarks ほかの端末の目印。ほかの端末が最後に開いた項目の行に、開いているフォルダのリストと同じラベルを出す
  * @param listState スクロール位置。入力した語が替わったら、呼ぶ側が新しいものを渡す
  * @param actions データを変える操作の入口
  * @param browserActions 項目をブラウザで開く操作の入口
@@ -51,6 +54,7 @@ private fun resultKeyOf(ref: ItemRef): String = "${ref.folderId}/${ref.itemId}"
 internal fun SearchResultsPane(
     browse: BrowseState,
     lastOpenedItemId: String?,
+    deviceMarks: DeviceMarks,
     listState: LazyListState,
     actions: OperationActions,
     browserActions: BrowserActions,
@@ -80,6 +84,7 @@ internal fun SearchResultsPane(
                     SearchResultRow(
                         result = result,
                         lastOpened = result.item.id == lastOpenedItemId,
+                        deviceMarks = deviceMarks.ofItem(result.item.id),
                         actions = actions,
                         browserActions = browserActions,
                         shareActions = shareActions,
@@ -115,6 +120,7 @@ internal fun searchResultClickOf(press: PointerPress?, longPress: Boolean, touch
  * メニューの操作は、どれもこの項目について行う。
  *
  * @param lastOpened 最後に開いた項目か
+ * @param deviceMarks この項目を最後に開いたほかの端末の目印
  * @param shareActions 項目をほかのアプリで開く操作と共有する操作の入口。できないプラットフォームでは null で、長押しのメニューに
  * それらの行を出さない
  * @param onOpenFolder 項目が入っているフォルダを開く
@@ -123,6 +129,7 @@ internal fun searchResultClickOf(press: PointerPress?, longPress: Boolean, touch
 private fun SearchResultRow(
     result: ItemSearchResult,
     lastOpened: Boolean,
+    deviceMarks: List<DeviceMark>,
     actions: OperationActions,
     browserActions: BrowserActions,
     shareActions: ItemShareActions?,
@@ -136,6 +143,7 @@ private fun SearchResultRow(
         item = item,
         selected = false,
         lastOpened = lastOpened,
+        deviceMarks = deviceMarks,
         clickOf = { press, longPress -> searchResultClickOf(press, longPress, touchScreen) },
         onClick = { click -> if (click == ItemClick.Open) open() },
         onMenuPress = browserActions.onMenuOpen,

@@ -11,6 +11,7 @@ import to.sava.cloudmarksmultiplatform.operations.RenameFolder
 import to.sava.cloudmarksmultiplatform.settings.DisplayScale
 import to.sava.cloudmarksmultiplatform.settings.SettingsField
 import to.sava.cloudmarksmultiplatform.settings.SettingsReadResult
+import to.sava.cloudmarksmultiplatform.storage.DeviceColor
 import to.sava.cloudmarksmultiplatform.storage.StorageProblem
 import to.sava.cloudmarksmultiplatform.sync.ManifestCounts
 import to.sava.cloudmarksmultiplatform.sync.RevisionFailure
@@ -455,6 +456,51 @@ class MessagesTest {
             describeUpdateInstallFailure(UpdateInstallFailure.VERIFICATION_FAILED),
         )
         assertEquals(UiMessage("更新をインストールできませんでした。"), describeUpdateInstallFailure(UpdateInstallFailure.HAND_OVER_FAILED))
+    }
+
+    // 設定の画面の「端末」の節の文言と、端末の色の名前
+    @Test
+    fun deviceSectionConstants() {
+        assertEquals("端末", DEVICE_SECTION_TITLE)
+        assertEquals("この端末の名前", DEVICE_NAME_LABEL)
+        assertEquals("ほかの端末で、この端末が最後に開いた項目に表示されます。", DEVICE_NAME_HINT)
+        assertEquals("この端末の色", DEVICE_COLOR_LABEL)
+        assertEquals("ほかの端末", OTHER_DEVICES_TITLE)
+        assertEquals("ほかの端末はまだありません。", NO_OTHER_DEVICES_NOTICE)
+        assertEquals("端末を削除しますか？", DELETE_DEVICE_TITLE)
+        assertEquals(listOf("赤", "オレンジ", "黄", "緑", "青緑", "青", "紫", "ピンク"), DeviceColor.entries.map(::deviceColorName))
+    }
+
+    // 端末が最後に項目を開いた日時の行は、渡したタイムゾーンのローカル時刻で、秒まで 2 桁に揃える
+    @Test
+    fun lastOpenedAtLineIsLocalTime() {
+        val time = Instant.parse("2026-12-24T12:30:15.789Z")
+
+        assertEquals("最後に開いた日時：2026-12-24 21:30:15", lastOpenedAtLine(time, TimeZone.of("Asia/Tokyo")))
+        assertEquals("最後に開いた日時：2026-01-02 03:04:05", lastOpenedAtLine(Instant.parse("2026-01-02T03:04:05Z"), TimeZone.UTC))
+    }
+
+    // 端末を消す確認の本文は、端末の名前を入れる
+    @Test
+    fun deleteDeviceConfirmationQuotesName() {
+        assertEquals(
+            "「Pixel 9」をこの一覧から削除し、項目に付いている名前の表示も消します。「Pixel 9」で項目を開くと、また表示されます。",
+            deleteDeviceConfirmation("Pixel 9"),
+        )
+    }
+
+    // 端末ファイルを書けない・読めない・消せない失敗は、S3 の失敗の文を次の行に続け、詳細は S3 の失敗のものにする
+    @Test
+    fun deviceFailuresContinueWithFailureText() {
+        val failure = SyncFailure.Other("IllegalStateException")
+        val cases = listOf(
+            describeDeviceWriteFailure(failure) to "この端末で最後に開いた項目を、ほかの端末と共有できませんでした。",
+            describeDeviceReadFailure(failure) to "ほかの端末で最後に開いた項目を読み込めませんでした。",
+            describeDeviceDeleteFailure(failure) to "端末を削除できませんでした。",
+        )
+        cases.forEach { (message, heading) ->
+            assertEquals(UiMessage("$heading\n${describeSyncFailure(failure).text}", "IllegalStateException"), message)
+        }
     }
 
     // 前の起動で更新を適用できなかった知らせは、バージョンを入れ、やり直せる場所を添える

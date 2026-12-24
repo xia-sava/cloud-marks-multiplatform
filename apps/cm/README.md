@@ -7,8 +7,8 @@ Kotlin Multiplatform / Compose Multiplatform で、Android と Windows Desktop �
 | モジュール | 受け持ち |
 |---|---|
 | `:shared` | 両方で使うコード。ターゲットは `jvm()` と `android {}`。`jvmShared` は Android とデスクトップで共有する JVM の実装を置く中間ソースセットで、S3 へのアクセスと、画面（エントリポイントは `CloudMarksApp()`）とその状態、状態を持つコントローラの組み立て（`createCloudMarksController()`）を置く |
-| `:androidApp` | Android アプリ（`CloudMarksApplication` で、ファイルの場所・暗号化の仕組み・時計・ブラウザで開く仕組みなどを `createCloudMarksController()` に渡して、プロセスに 1 つのコントローラを組み立て、`MainActivity` の `CloudMarksApp()` に渡す。画面を閉じても、コントローラは閉じない） |
-| `:desktopApp` | Windows デスクトップアプリ（`main.kt` で、ファイルの場所・暗号化の仕組み・時計・古いファイルの削除を行うこと・ほかのプロセスが S3 へ書いた知らせ・ブラウザで開く仕組みを `createCloudMarksController()` に渡してコントローラを組み立て、ウィンドウの `CloudMarksApp()` に渡す。ウィンドウを閉じたらコントローラを閉じる）。Native Messaging のホスト（`HostMain.kt`）と、配布物のビルドもここ |
+| `:androidApp` | Android アプリ（`CloudMarksApplication` で、ファイルの場所・暗号化の仕組み・時計・端末の名前の既定・ブラウザで開く仕組みなどを `createCloudMarksController()` に渡して、プロセスに 1 つのコントローラを組み立て、`MainActivity` の `CloudMarksApp()` に渡す。画面を閉じても、コントローラは閉じない） |
+| `:desktopApp` | Windows デスクトップアプリ（`main.kt` で、ファイルの場所・暗号化の仕組み・時計・古いファイルの削除を行うこと・ほかの端末の端末ファイルを消せること・端末の名前の既定・ほかのプロセスが S3 へ書いた知らせ・ブラウザで開く仕組みを `createCloudMarksController()` に渡してコントローラを組み立て、ウィンドウの `CloudMarksApp()` に渡す。ウィンドウを閉じたらコントローラを閉じる）。Native Messaging のホスト（`HostMain.kt`）と、配布物のビルドもここ |
 
 ## コードの地図
 
@@ -68,15 +68,15 @@ Kotlin Multiplatform / Compose Multiplatform で、Android と Windows Desktop �
 
 | パッケージ | ソースセット | 受け持ち |
 |---|---|---|
-| 直下（`to.sava.cloudmarksmultiplatform`） | `jvmShared`・`jvmMain`・`androidMain` | アプリが端末に置くファイルの場所（`AppFiles.kt` と、`DesktopAppFiles.kt`・`AndroidAppFiles.kt`）、配布版か開発版かの見分け（`AppPath.kt`）、デスクトップのウィンドウのタイトル（`DesktopWindowTitle.kt`・`DesktopBuildTime.kt`）、Android の休止中も進む時計（`ElapsedRealtimeTimeSource.kt`） |
-| `ui/` | `jvmShared`（`actual` は `jvmMain`・`androidMain`） | Compose の画面。入口は `CloudMarksApp.kt`。メインの画面のツリーとリスト、項目の検索の結果（`SearchResultsPane.kt`）と、デスクトップの検索を開くキーの操作（`SearchShortcut.kt`）、設定の画面、以前の状態に戻す画面、ダイアログとメニュー、ドラッグして移すこと、画面の文言（`Messages.kt`）、項目の行に描く favicon（`ItemFavicon.kt`。favicon を返す仕組みを渡す `LocalFaviconSource` もここ）と、favicon が無いときの地球儀のアイコン（`GlobeIcon.kt`） |
-| `app/` | `jvmShared`・`jvmMain`・`androidMain` | 画面の状態（`AppState.kt`・`WriteState.kt`）と、利用者の操作に応じて設定と S3 の読み書きを進めるコントローラ（`CloudMarksController.kt`。`createCloudMarksController()` が `favicon/` のストアを作って持たせる）。S3 から読み直すきっかけの知らせは、デスクトップが `StorageChangeWatcher.kt`、Android が `ForegroundReturns.kt`・`NetworkAvailability.kt` |
-| `browse/` | `jvmShared` | メインの画面で開いているフォルダと選んでいる項目（`BrowseState.kt`）、ツリーの行の並び（`FolderTree.kt`）、項目の検索：照らし合わせと結果（`ItemSearch.kt`）、移すものと移動先、ドラッグを落とす位置（`MoveSubject.kt`・`MoveDrop.kt`）。Compose を使わない |
+| 直下（`to.sava.cloudmarksmultiplatform`） | `jvmShared`・`jvmMain`・`androidMain` | アプリが端末に置くファイルの場所（`AppFiles.kt` と、`DesktopAppFiles.kt`・`AndroidAppFiles.kt`）、配布版か開発版かの見分け（`AppPath.kt`）、デスクトップのウィンドウのタイトル（`DesktopWindowTitle.kt`・`DesktopBuildTime.kt`）、端末の名前の既定（`DesktopDeviceName.kt`・`AndroidDeviceName.kt`）、Android の休止中も進む時計（`ElapsedRealtimeTimeSource.kt`） |
+| `ui/` | `jvmShared`（`actual` は `jvmMain`・`androidMain`） | Compose の画面。入口は `CloudMarksApp.kt`。メインの画面のツリーとリスト、項目の検索の結果（`SearchResultsPane.kt`）と、デスクトップの検索を開くキーの操作（`SearchShortcut.kt`）、設定の画面、以前の状態に戻す画面、ダイアログとメニュー、ドラッグして移すこと、画面の文言（`Messages.kt`）、項目の行に描く favicon（`ItemFavicon.kt`。favicon を返す仕組みを渡す `LocalFaviconSource` もここ）と、favicon が無いときの地球儀のアイコン（`GlobeIcon.kt`）、ほかの端末が最後に開いた項目の行のラベルとフォルダの行の丸（`DeviceMarkViews.kt`）と、端末の色の、テーマごとの背景と文字の組（`DeviceColors.kt`） |
+| `app/` | `jvmShared`・`jvmMain`・`androidMain` | 画面の状態（`AppState.kt`・`WriteState.kt`）と、利用者の操作に応じて設定と S3 の読み書きを進めるコントローラ（`CloudMarksController.kt`。`createCloudMarksController()` が `favicon/` のストアを作って持たせる）。端末ファイルを読み書きするきっかけと順番と、失敗の伝え方は `DeviceFileSync.kt`、その状態は `DevicesState.kt`。端末のファイルに持つ記録（最後に開いた項目、最後に書けた端末ファイル、溜めた削除など）の読み書きもここ。S3 から読み直すきっかけの知らせは、デスクトップが `StorageChangeWatcher.kt`、Android が `ForegroundReturns.kt`・`NetworkAvailability.kt` |
+| `browse/` | `jvmShared` | メインの画面で開いているフォルダと選んでいる項目（`BrowseState.kt`）、ツリーの行の並び（`FolderTree.kt`）、項目の検索：照らし合わせと結果（`ItemSearch.kt`）、移すものと移動先、ドラッグを落とす位置（`MoveSubject.kt`・`MoveDrop.kt`）、ほかの端末の目印を出す項目とフォルダ（`DeviceMarks.kt`）。Compose を使わない |
 | `operations/` | `commonMain` | データを変える操作の型（`Operations.kt`）と、ツリーの状態への適用（`ApplyOperations.kt`）。`docs/operations.md` の規則を実装する |
-| `storage/` | `commonMain`・`jvmShared` | マニフェストと項目ファイルの型、JSONL の読み書きと検証、キーの組み立て（`StorageKeys.kt`）。gzip の圧縮と展開は `jvmShared` の `StorageGzip.kt` |
+| `storage/` | `commonMain`・`jvmShared` | マニフェストと項目ファイルの型、JSONL の読み書きと検証、端末ファイルの型・読み書き・検証と端末の色（`DeviceFile.kt`）、キーの組み立て（`StorageKeys.kt`）。gzip の圧縮と展開は `jvmShared` の `StorageGzip.kt` |
 | `remote/` | `jvmShared` | S3 のオブジェクトを読み書きする型（`ObjectStore.kt`）と、AWS SDK による実装（`S3ObjectStore.kt`）。応答を結果の値にする対応（`S3Results.kt`）と、一覧のページング（`ListPaging.kt`） |
-| `sync/` | `jvmShared` | `docs/storage-format.md` の手順の実装。ツリーの読み込み（`TreeReader.kt`）、書き込みの手順（`WriteProcedure.kt`・`OperationWriter.kt`）、ローカルキャッシュ、マニフェストを新しく作ること、以前の状態に戻すこと、古いファイルの削除。まとめる入口は `StorageSync.kt` |
-| `settings/` | `jvmShared`・`jvmMain`・`androidMain` | S3 の接続の設定と端末ごとの設定（表示の大きさ、まとめてブラウザで開くときのタブの読み込み方）と、そのファイルの読み書き。認証情報の暗号化は、デスクトップが DPAPI（`WindowsDpapiProtector.kt`）、Android が Android Keystore（`AndroidKeystoreProtector.kt`） |
+| `sync/` | `jvmShared` | `docs/storage-format.md` の手順の実装。ツリーの読み込み（`TreeReader.kt`）、書き込みの手順（`WriteProcedure.kt`・`OperationWriter.kt`）、ローカルキャッシュ、マニフェストを新しく作ること、以前の状態に戻すこと、古いファイルの削除、端末ファイルの一覧・読み書き・削除（`DeviceFiles.kt`）。まとめる入口は `StorageSync.kt` |
+| `settings/` | `jvmShared`・`jvmMain`・`androidMain` | S3 の接続の設定と端末ごとの設定（表示の大きさ、まとめてブラウザで開くときのタブの読み込み方、この端末の ID・名前・色）と、そのファイルの読み書き。認証情報の暗号化は、デスクトップが DPAPI（`WindowsDpapiProtector.kt`）、Android が Android Keystore（`AndroidKeystoreProtector.kt`） |
 | `browser/` | `jvmShared`・`jvmMain`・`androidMain` | 項目をブラウザで開くこと（`BrowserOpener.kt` と、`DesktopBrowserOpener.kt`・`AndroidBrowserOpener.kt`）と、Android の、ほかのアプリで開くことと共有すること（`ItemSharer.kt`・`AndroidItemSharer.kt`）。デスクトップの、入っているブラウザの一覧（`InstalledBrowsers.kt`・`WindowsRegistry.kt`）、拡張へのコマンドのファイル（`OpenTabsCommand.kt`・`OpenTabsCommandFiles.kt`）、拡張が入っていると分かったブラウザの記録もここ |
 | `favicon/` | `jvmShared`（`actual` は `jvmMain`・`androidMain`） | 項目の URL のオリジンごとの favicon。入口は `FaviconStore.kt`（取得、端末のキャッシュ、状態。画面が受け取る型と、何も取りに行かない `NoFavicons` は `Favicon.kt`）。取り先の順番は `FaviconFetcher.kt`、オリジンへの正規化と、外部の取り先へ渡してよいホストの判定は `FaviconOrigin.kt`、HTML の `<link>` を拾うのは `FaviconLinks.kt`、キャッシュの期限は `FaviconExpiry.kt`、キャッシュのファイルの形は `FaviconCache.kt`。画像を読んで縮めるのは、デスクトップが `Favicon.jvm.kt`、Android が `Favicon.android.kt` |
 | `update/` | `jvmShared`・`jvmMain`・`androidMain` | アプリの更新。確認、署名の検証、ダウンロードと SHA-256 の確認は `jvmShared`（入口は `AppUpdater.kt`）、インストーラへ渡すところはデスクトップ（`DesktopUpdater.kt`・`DesktopUpdateInstaller.kt`）と Android（`AndroidUpdater.kt`・`AndroidUpdateInstaller.kt`） |
@@ -92,11 +92,12 @@ Kotlin Multiplatform / Compose Multiplatform で、Android と Windows Desktop �
 - 画面は `ui/` にある。`CloudMarksApp.kt` が、AppBar、画面の切り替え、広い画面と狭い画面での並べ方を持つ。
   ツリーは `FolderTreePane.kt`、リストは `FolderListPane.kt`、検索の結果は `SearchResultsPane.kt`（項目の行 `ItemRow` はリストと共有する。
   行の左に、`ItemFavicon.kt` の favicon を描く）、
-  設定の画面は `SettingsScreen.kt` と `UpdateSection.kt`、以前の状態に戻す画面は `RevisionsScreen.kt`、ダイアログは `OperationDialogs.kt`、
+  設定の画面は `SettingsScreen.kt` と `DeviceSection.kt` と `UpdateSection.kt`、以前の状態に戻す画面は `RevisionsScreen.kt`、ダイアログは `OperationDialogs.kt`、
   メニューは `ContextMenus.kt`
 - 文言は `ui/Messages.kt` に集めてある。デスクトップと Android で違う文は `expect` にし、`Messages.jvm.kt` と
   `Messages.android.kt` に置く。設定の画面の欄の名前など一部は、それを描くファイルに直に書いてある
-- 色はテーマから取る。明るいテーマと暗いテーマは、`CloudMarksApp.kt` が端末の設定に合わせて選ぶ
+- 色はテーマから取る。明るいテーマと暗いテーマは、`CloudMarksApp.kt` が端末の設定に合わせて選ぶ。端末の色（`DeviceColors.kt`）も、
+  同じところでテーマに合わせて選ぶ
 - 画面の文言は、ルートの `README.md`（「使いはじめる」「更新」）、`docs/storage-format.md`（「オフラインのとき」）、
   `docs/distribution.md`（「アプリの更新」）も引いている。拡張の文（`apps/extension/src/messages.ts`）も、設定の画面の
   「アプリの更新」の節を名前で指している。文言を変えたら、こちらも直す
@@ -121,8 +122,8 @@ Kotlin Multiplatform / Compose Multiplatform で、Android と Windows Desktop �
 - S3 上の形式は `docs/storage-format.md` が決め、見本は `contracts/storage/` にある。形式を変えるときは、文書と見本と実装を
   1 つの変更で直す（`contracts/storage/README.md`）
 - 形式の読み書きと検証は `storage/`、S3 への個々の要求は `remote/`（HTTP の状態から結果への対応は `S3Results.kt`）、
-  書き込みの手順・ローカルキャッシュ・以前の状態に戻すこと・古いファイルの削除は `sync/`
-- ホストも同じ `sync/` を通して書く。変えると、アプリとホストの両方の振る舞いが変わる
+  書き込みの手順・ローカルキャッシュ・以前の状態に戻すこと・古いファイルの削除・端末ファイルの読み書きと削除は `sync/`
+- ホストも同じ `sync/` を通して書く。変えると、アプリとホストの両方の振る舞いが変わる。端末ファイルは、アプリだけが読み書きする
 - 失敗の扱いと一覧の読み方は、ルートの `AGENTS.md` の「扱いの注意」に従う
 - テストは `jvmTest` の `remote/`・`sync/`・`storage/` と、`commonTest` の `storage/`。S3 の代わりに `remote/FakeObjectStore.kt` を使う。
   実際の S3 で確かめる `S3ObjectStoreIntegrationTest.kt` は、ファイルの先頭に挙げた環境変数があるときだけ走る

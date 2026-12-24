@@ -34,6 +34,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import to.sava.cloudmarksmultiplatform.browse.BrowseState
+import to.sava.cloudmarksmultiplatform.browse.DeviceMark
+import to.sava.cloudmarksmultiplatform.browse.DeviceMarks
 import to.sava.cloudmarksmultiplatform.browse.DropRow
 import to.sava.cloudmarksmultiplatform.browse.FolderTreeRow
 import to.sava.cloudmarksmultiplatform.browse.MoveSubject
@@ -64,7 +66,8 @@ private const val DISABLED_CONTENT_ALPHA = 0.38f
  * ルートフォルダは最上段に、家のアイコンと「トップ」で出す。開いているフォルダの行を強調し、開いているフォルダが替わったら、
  * その行が全部見えていなければ、行の中心が表示の範囲の中心に来るまでスクロールする（[ScrollToCurrentFolder]）。ルートフォルダから
  * 最後に開いた項目が入っているフォルダまでのフォルダ（[foldersContainingLastOpenedItem]）の行は、開いているフォルダの行と違う色で
- * 強調する。
+ * 強調する。ルートフォルダから、ほかの端末が最後に開いた項目が入っているフォルダまでのフォルダの行には、右端に、その端末の色の丸
+ * （[DeviceDots]）を出す（[deviceMarks]）。
  *
  * 行を右クリックするとフォルダのメニュー（[FolderContextMenu]）を出す。タッチの画面（[LocalTouchScreen]）では、行を長押ししても出す。
  * [dragsToMove] のプラットフォームでは、ルートフォルダ以外の行を
@@ -77,6 +80,7 @@ private const val DISABLED_CONTENT_ALPHA = 0.38f
  *
  * @param foldersContainingLastOpenedItem ルートフォルダから最後に開いた項目が入っているフォルダまでのフォルダ。ルートフォルダは含まない
  * （[BrowseState.foldersContainingItem]）
+ * @param deviceMarks ほかの端末の目印
  * @param listState スクロール位置
  * @param actions データを変える操作の入口
  * @param browserActions 項目をブラウザで開く操作の入口
@@ -87,6 +91,7 @@ private const val DISABLED_CONTENT_ALPHA = 0.38f
 internal fun FolderTreePane(
     browse: BrowseState,
     foldersContainingLastOpenedItem: Set<String>,
+    deviceMarks: DeviceMarks,
     listState: LazyListState,
     actions: OperationActions,
     browserActions: BrowserActions,
@@ -113,6 +118,7 @@ internal fun FolderTreePane(
             row = row,
             current = row.folderId == browse.currentFolderId,
             containsLastOpenedItem = row.folderId in foldersContainingLastOpenedItem,
+            deviceMarks = deviceMarks.ofFolder(row.folderId),
             itemCount = browse.itemCountOf(row.folderId),
             actions = actions,
             browserActions = browserActions,
@@ -189,6 +195,7 @@ internal suspend fun LazyListState.scrollToCenterUnlessFullyVisible(key: String,
  *
  * @param current 開いているフォルダの行か
  * @param containsLastOpenedItem ルートフォルダから最後に開いた項目が入っているフォルダまでのフォルダ（ルートフォルダを除く）の行か
+ * @param deviceMarks 最後に開いた項目が行のフォルダの中にあるほかの端末の目印
  * @param itemCount 行のフォルダの直下の項目の数（溜めた削除の項目は数えない。[BrowseState.itemCountOf]）
  */
 @Composable
@@ -196,6 +203,7 @@ private fun OperableFolderTreeRow(
     row: FolderTreeRow,
     current: Boolean,
     containsLastOpenedItem: Boolean,
+    deviceMarks: List<DeviceMark>,
     itemCount: Int,
     actions: OperationActions,
     browserActions: BrowserActions,
@@ -221,6 +229,7 @@ private fun OperableFolderTreeRow(
             highlighted = current,
             dropTarget = mark != null && mark.line == null,
             containsLastOpenedItem = containsLastOpenedItem,
+            deviceMarks = deviceMarks,
             onOpen = onOpen,
             onToggle = onToggle,
             onLongClick = folderMenuOnLongPress(touchScreen, menu, browserActions.onMenuOpen),
@@ -249,6 +258,7 @@ private fun OperableFolderTreeRow(
  * @param dropTarget ドラッグして移すものを、この行のフォルダの中へ移すか。そうなら、[highlighted] と違う色で強調する
  * @param containsLastOpenedItem ルートフォルダから最後に開いた項目が入っているフォルダまでのフォルダ（ルートフォルダを除く）の行か。
  * そうなら、[dropTarget] でも [highlighted] でもなければ、最後に開いた項目の行と同じ色で強調する。メインの画面のツリーだけが渡す
+ * @param deviceMarks 最後に開いた項目が行のフォルダの中にあるほかの端末の目印。右端に丸（[DeviceDots]）で出す。メインの画面のツリーだけが渡す
  * @param onLongClick 行を長押ししたとき。null なら長押しを扱わない
  */
 @Composable
@@ -261,6 +271,7 @@ internal fun FolderTreeRowView(
     enabled: Boolean = true,
     dropTarget: Boolean = false,
     containsLastOpenedItem: Boolean = false,
+    deviceMarks: List<DeviceMark> = emptyList(),
     onLongClick: (() -> Unit)? = null,
 ) {
     val background = when {
@@ -301,7 +312,12 @@ internal fun FolderTreeRowView(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
             )
+            if (deviceMarks.isNotEmpty()) {
+                Spacer(Modifier.width(TREE_ICON_GAP))
+                DeviceDots(deviceMarks)
+            }
         }
     }
 }

@@ -13,6 +13,7 @@ private const val NULL_VERSION_ID = "null"
  *
  * - `If-Match` の PUT は、オブジェクトが無ければ `404`、ETag が違えば `412`
  * - `If-None-Match: *` の PUT は、オブジェクトがあれば `412`
+ * - 条件を付けない PUT は、オブジェクトがあってもなくても書く
  * - `If-None-Match` の GET は、ETag が一致すれば `304`
  *
  * [onNextPut]、[onNextGet]、[onNextList]、[onNextListVersions]、[onNextDelete] で、次のリクエストに、失敗やほかの書き手の書き込みなどの事象を差し込める。
@@ -373,6 +374,7 @@ class FakeObjectStore(override val prefix: String = "cm/data") : ObjectStore {
                 current.eTag == condition.eTag
             }
             PutCondition.IfNoneMatchAny -> current == null
+            PutCondition.Unconditional -> true
         }
         return if (accepted) {
             PutObjectResult.Success(store(request.key, request.body, request.contentType))

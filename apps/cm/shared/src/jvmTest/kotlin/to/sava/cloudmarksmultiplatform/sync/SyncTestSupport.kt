@@ -1,6 +1,8 @@
 package to.sava.cloudmarksmultiplatform.sync
 
 import to.sava.cloudmarksmultiplatform.remote.FakeObjectStore
+import to.sava.cloudmarksmultiplatform.storage.DeviceFile
+import to.sava.cloudmarksmultiplatform.storage.DeviceFileDecodeResult
 import to.sava.cloudmarksmultiplatform.storage.FolderEntry
 import to.sava.cloudmarksmultiplatform.storage.Item
 import to.sava.cloudmarksmultiplatform.storage.ItemsFile
@@ -9,8 +11,11 @@ import to.sava.cloudmarksmultiplatform.storage.ItemsFileHeader
 import to.sava.cloudmarksmultiplatform.storage.Manifest
 import to.sava.cloudmarksmultiplatform.storage.ManifestDecodeResult
 import to.sava.cloudmarksmultiplatform.storage.ManifestHeader
+import to.sava.cloudmarksmultiplatform.storage.decodeDeviceFile
 import to.sava.cloudmarksmultiplatform.storage.decodeItemsFileGzip
 import to.sava.cloudmarksmultiplatform.storage.decodeManifestGzip
+import to.sava.cloudmarksmultiplatform.storage.deviceFileKey
+import to.sava.cloudmarksmultiplatform.storage.encodeDeviceFile
 import to.sava.cloudmarksmultiplatform.storage.encodeItemsFileGzip
 import to.sava.cloudmarksmultiplatform.storage.encodeManifestGzip
 import to.sava.cloudmarksmultiplatform.storage.itemsFileKey
@@ -30,6 +35,8 @@ internal fun folderId(n: Int): String = uuid(0, n)
 internal fun fileId(n: Int): String = uuid(1, n)
 
 internal fun itemId(n: Int): String = uuid(2, n)
+
+internal fun deviceId(n: Int): String = uuid(4, n)
 
 internal val ROOT_ID = folderId(0)
 internal val FOLDER_A = folderId(1)
@@ -169,6 +176,14 @@ internal fun FakeObjectStore.puts(matches: (String) -> Boolean): List<FakeObject
 
 internal fun FakeObjectStore.gets(matches: (String) -> Boolean): List<FakeObjectStore.Request.Get> =
     requests.filterIsInstance<FakeObjectStore.Request.Get>().filter { matches(it.key) }
+
+/** 端末 [deviceId] の端末ファイル [file] を、条件を付けずに置く。ETag を返す。 */
+internal fun FakeObjectStore.placeDeviceFile(deviceId: String, file: DeviceFile): String =
+    overwrite(deviceFileKey(prefix, deviceId), encodeDeviceFile(file))
+
+/** 置いてある、端末 [deviceId] の端末ファイル。無ければ null。端末ファイルとして読めなければ失敗にする。 */
+internal fun FakeObjectStore.storedDeviceFile(deviceId: String): DeviceFile? =
+    objectAt(deviceFileKey(prefix, deviceId))?.let { assertIs<DeviceFileDecodeResult.Readable>(decodeDeviceFile(it.body)).file }
 
 /** 項目ファイルのキーから、ファイルの ID を取り出す。 */
 internal fun fileIdOfKey(key: String): String = key.substringAfterLast('/').removeSuffix(".jsonl.gz")

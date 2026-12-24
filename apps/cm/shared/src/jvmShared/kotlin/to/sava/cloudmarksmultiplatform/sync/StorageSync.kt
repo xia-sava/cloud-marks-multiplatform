@@ -7,6 +7,7 @@ import to.sava.cloudmarksmultiplatform.operations.toTreeState
 import to.sava.cloudmarksmultiplatform.remote.ObjectStore
 import to.sava.cloudmarksmultiplatform.remote.PutCondition
 import to.sava.cloudmarksmultiplatform.remote.PutObjectResult
+import to.sava.cloudmarksmultiplatform.storage.DeviceFile
 import to.sava.cloudmarksmultiplatform.storage.FolderEntry
 import to.sava.cloudmarksmultiplatform.storage.Manifest
 import to.sava.cloudmarksmultiplatform.storage.ManifestHeader
@@ -21,8 +22,10 @@ import kotlin.time.TimeSource
 
 /**
  * S3 上のデータを読み、操作を書き込み、マニフェストを新しく作り、マニフェストの古いバージョンの時点の状態へ戻す。
+ * 端末ファイルも、ここから読み書きする。
  *
- * 手順は `docs/storage-format.md` の「書き込みの手順」「キャッシュ」「マニフェストを新しく作る」「以前の状態に戻す」のとおり。
+ * 手順は `docs/storage-format.md` の「端末ファイルの読み書き」「書き込みの手順」「キャッシュ」「マニフェストを新しく作る」
+ * 「以前の状態に戻す」のとおり。
  *
  * @param updatedBy 書き込むマニフェストのヘッダーの `updatedBy`。`"android"`・`"desktop"`・`"host"` のどれか
  * @param timeSource 書き込みの手順 3 から手順 4 までの経過を測るモノトニッククロック。Android は端末の休止中も進む時計
@@ -40,6 +43,7 @@ class StorageSync(
 ) {
     private val reader = TreeReader(store, cache)
     private val revisionReader = RevisionReader(store)
+    private val deviceFiles = DeviceFiles(store)
 
     /**
      * マニフェストを読み、[foldersToLoad] が返すフォルダの項目を読む。
@@ -113,6 +117,23 @@ class StorageSync(
      * 1 つの削除が失敗しても、残りは続ける。
      */
     suspend fun deleteStaleFiles(): DeleteStaleFilesResult = StaleFileDeleter(store, reader).delete()
+
+    /**
+     * ほかの端末の端末ファイルを読む（[DeviceFiles.read]）。マニフェストを読めたあとに、アプリ（Android とデスクトップ）だけが呼ぶ。
+     * 一度に 1 つだけ呼ぶ。
+     *
+     * @param ownDeviceId この端末の ID。その端末ファイルは GET しない。まだ振っていなければ null
+     */
+    suspend fun readDeviceFiles(ownDeviceId: String?): DeviceFilesReadResult = deviceFiles.read(ownDeviceId)
+
+    /**
+     * 端末 [deviceId] の端末ファイルを [file] にする（[DeviceFiles.write]）。書くのはその端末だけで、マニフェストを読み書きできるものとして
+     * 一度読めてから呼ぶ。
+     */
+    suspend fun writeDeviceFile(deviceId: String, file: DeviceFile): DeviceFileWriteResult = deviceFiles.write(deviceId, file)
+
+    /** 端末 [deviceId] の端末ファイルを消す（[DeviceFiles.delete]）。使わなくなった端末を、利用者が選んで消すときに呼ぶ。 */
+    suspend fun deleteDeviceFile(deviceId: String): DeviceFileWriteResult = deviceFiles.delete(deviceId)
 
     /**
      * 戻せる時点（マニフェストの古いバージョン）の一覧を返す。

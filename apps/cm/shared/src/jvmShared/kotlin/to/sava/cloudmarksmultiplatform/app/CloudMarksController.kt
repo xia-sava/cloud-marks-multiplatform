@@ -61,9 +61,12 @@ import to.sava.cloudmarksmultiplatform.settings.SettingsFormResult
 import to.sava.cloudmarksmultiplatform.settings.SettingsReadResult
 import to.sava.cloudmarksmultiplatform.settings.SettingsWriteResult
 import to.sava.cloudmarksmultiplatform.settings.TabLoading
+import to.sava.cloudmarksmultiplatform.settings.parseDeviceName
 import to.sava.cloudmarksmultiplatform.settings.toSettings
+import to.sava.cloudmarksmultiplatform.storage.DeviceColor
 import to.sava.cloudmarksmultiplatform.storage.Item
 import to.sava.cloudmarksmultiplatform.storage.newId
+import to.sava.cloudmarksmultiplatform.storage.truncatedToMilliseconds
 import to.sava.cloudmarksmultiplatform.sync.CreateManifestResult
 import to.sava.cloudmarksmultiplatform.sync.FolderReadResult
 import to.sava.cloudmarksmultiplatform.sync.LoadedRevision
@@ -127,12 +130,17 @@ private const val MAX_CONCURRENT_FOLDER_READS = 4
  * 裏で古いファイルの削除を走らせる。結果はログにだけ書く。
  *
  * 項目をブラウザで開くこと、ほかのアプリで開くこと、共有することは、データを変えないので、書いている最中も、読むだけのツリーでも受け付ける。
- * 項目を 1 つだけ開けたら（既定のブラウザ・選んだブラウザ・ほかのアプリで）、その項目と、その項目が入っているフォルダを、最後に開いた項目
- * （[AppState.lastOpenedItem]）として覚え、最後に開いた項目の記録のファイルに書く。開けなかったとき、2 つ以上をまとめて開いたとき、
- * 共有したときは替えない。
+ * 項目を 1 つだけ開けたら（既定のブラウザ・選んだブラウザ・ほかのアプリで）、その項目と、その項目が入っているフォルダと、開いた日時を、
+ * 最後に開いた項目（[AppState.lastOpenedItem]）として覚え、最後に開いた項目の記録のファイルに書く。同じ項目を開き直したときも、開いた日時が
+ * 替わる。開けなかったとき、2 つ以上をまとめて開いたとき、共有したときは替えない。
  * 最後に開いた項目が、フォルダの読めた項目（溜めた削除の項目は除く）で、記録したフォルダと別のフォルダに見つかれば
  * （[BrowseState.loadedFolderOfItem]）、記録したフォルダをそのフォルダに替え、記録のファイルにも書く。見つからなければ替えない。
  * ほかの書き手が項目を移したあとは、移動先のフォルダの項目を読んだときに替わる。
+ *
+ * 最後に開いた項目は、端末ファイルでほかの端末と見せ合う（`docs/storage-format.md` の「端末ファイル」。[DeviceFileSync]）。
+ * 端末ファイルの読み書きは裏で行い、ツリーの読み込みと操作の書き込みを待たせず、書いている最中の状態にもしない。
+ * 最後に開いた項目かこの端末の名前か色が変わったときと、マニフェストを読めたときに、この端末の端末ファイルを書く中身が変わっていれば書く。
+ * マニフェストを読めたら（読むだけのツリーでも）、ほかの端末の端末ファイルを読む（[AppState.devices]）。
  *
  * メインの画面の開いているフォルダとツリーで開いているノードは、端末ごとの記録として、接続先ごとの記録のファイル（[browseViewFile]）に書く。
  * ツリーがあるあいだ、その組（[BrowseState.currentView]）が替わるたびに、そのときの接続先のファイルに書く。ツリーが無いあいだ
@@ -148,13 +156,15 @@ private const val MAX_CONCURRENT_FOLDER_READS = 4
  * [reload] が何もしないとき（メインの画面でないとき・読んでいる最中・書いている最中・接続が無いとき）の知らせは捨てる。
  * 知らせを出さない Flow を渡してもよい
  * @param deletesStaleFiles 古いファイルの削除を行うか。デスクトップのアプリだけが行う
+ * @param deletesDeviceFiles 利用者が、ほかの端末の端末ファイルを消せるか。デスクトップのアプリだけが消せる
+ * @param defaultDeviceName 利用者がこの端末の名前を入れていないときに使う名前。空でない
  * @param browserOpener 項目をブラウザで開く仕組み
  * @param itemSharer 項目をほかのアプリで開く仕組みと、共有する仕組み。持たないプラットフォームでは null
  * @param favicons 項目の URL から favicon を返す仕組み。[AutoCloseable] なら、[close] で閉じる。既定は、何も取りに行かない [NoFavicons]
  * @param ioDispatcher 設定のファイルと端末ごとの設定のファイルの読み書き、接続を作ること、ローカルキャッシュのディレクトリを消すこと、
- * 古いファイルの削除の記録と、最後に開いた項目の記録と、溜めた削除の記録と、開いているフォルダとツリーで開いているノードの記録の
- * 読み書きに使う
- * @param clock 古いファイルの削除を前に終えてからの経過を測る、端末の時計
+ * 古いファイルの削除の記録と、最後に開いた項目の記録と、溜めた削除の記録と、開いているフォルダとツリーで開いているノードの記録と、
+ * 最後に書けた端末ファイルの記録の読み書きに使う
+ * @param clock 古いファイルの削除を前に終えてからの経過を測り、項目を開いた日時を取る、端末の時計
  */
 class CloudMarksController(
     appFiles: AppFiles,
@@ -164,11 +174,13 @@ class CloudMarksController(
     private val scope: CoroutineScope,
     private val storageChanges: Flow<Unit>,
     deletesStaleFiles: Boolean,
+    deletesDeviceFiles: Boolean,
+    defaultDeviceName: String,
     private val browserOpener: BrowserOpener,
     private val itemSharer: ItemSharer?,
     val favicons: FaviconSource = NoFavicons,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    clock: Clock = Clock.System,
+    private val clock: Clock = Clock.System,
 ) : AutoCloseable {
     private val settingsFile = SettingsFile(appFiles.settingsFile, protector)
     private val deviceSettingsFile = DeviceSettingsFile(appFiles.deviceSettingsFile, log)
@@ -202,11 +214,18 @@ class CloudMarksController(
     private var revisionReading: Job? = null
 
     private val mutableState = MutableStateFlow(
-        AppState(opensMultipleItems = browserOpener.opensMultipleItems, sharesItems = itemSharer != null),
+        AppState(
+            opensMultipleItems = browserOpener.opensMultipleItems,
+            sharesItems = itemSharer != null,
+            devices = DevicesState(defaultName = defaultDeviceName, canDelete = deletesDeviceFiles),
+        ),
     )
 
     /** 画面全体の状態。 */
     val state: StateFlow<AppState> = mutableState.asStateFlow()
+
+    /** 端末ファイルの読み書き。 */
+    private val deviceFileSync = DeviceFileSync(mutableState, scope, stateDirectory, ::storeDeviceSettings, log, ioDispatcher)
 
     /** 保存済みの設定。シークレットを含むので、画面の状態には出さない。読めていなければ null。 */
     private var storedSettings: ConnectionSettings? = null
@@ -249,8 +268,8 @@ class CloudMarksController(
     private class ActiveConnection(val connection: Connection, val settings: ConnectionSettings, val scope: CoroutineScope)
 
     /**
-     * 端末ごとの設定と、最後に開いた項目の記録と、設定を読む。表示の大きさとタブの読み込み方は読めたものにし、読めなければ既定のままにする。
-     * 最後に開いた項目は、記録を読めなければ覚えていないものとする。
+     * 端末ごとの設定と、最後に開いた項目の記録と、設定を読む。表示の大きさとタブの読み込み方とこの端末の ID・名前・色は読めたものにし、
+     * 読めなければ既定のままにする。最後に開いた項目は、記録を読めなければ、まだ何も開いていないものとする。
      * 設定を読めたら S3 への接続を作り、その接続先の溜めた削除の記録と、開いているフォルダとツリーで開いているノードの記録を読んで
      * メインの画面を出し、マニフェストと、開くフォルダ（[BrowseState.folderToOpenIn]。記録したフォルダが読んだマニフェストのツリーにあれば
      * それ、無ければルートフォルダ）の項目を読む。読めたら、記録した開いているフォルダとツリーで開いているノードを復元する
@@ -268,7 +287,12 @@ class CloudMarksController(
         scope.launch {
             val (device, lastOpenedItem) = withContext(ioDispatcher) { deviceSettingsFile.read() to lastOpenedItemFile.read() }
             update {
-                it.copy(displayScale = device.displayScale, tabLoading = device.tabLoading, lastOpenedItem = lastOpenedItem)
+                it.copy(
+                    displayScale = device.displayScale,
+                    tabLoading = device.tabLoading,
+                    lastOpenedItem = lastOpenedItem,
+                    devices = it.devices.copy(ownDevice = device.ownDevice),
+                )
             }
             val read = withContext(ioDispatcher) { settingsFile.read() }
             if (read !is SettingsReadResult.Found) {
@@ -605,6 +629,48 @@ class CloudMarksController(
     }
 
     /**
+     * ほかの端末に見せる、この端末の名前を [name] にする。前後の空白は除き（[parseDeviceName]）、空なら何もしない。[setDisplayScale] と同じく、
+     * すぐに状態へ入れ、端末ごとの設定のファイルに書く（保存の操作を要しない）。いまの名前と同じなら何もしない。
+     * 端末ファイルは、続けて替えることが落ち着いてから書く（[DEVICE_NAME_SETTLE_DELAY]）。
+     */
+    fun setDeviceName(name: String) {
+        val parsed = parseDeviceName(name) ?: return
+        if (state.value.devices.ownName == parsed) return
+        updateDevices { it.copy(ownDevice = it.ownDevice.copy(name = parsed)) }
+        writeDeviceSettings()
+        deviceFileSync.requestWriteAfterNameSettles()
+    }
+
+    /**
+     * ほかの端末に見せる、この端末の色を [color] にする。[setDisplayScale] と同じく、すぐに状態へ入れ、端末ごとの設定のファイルに書く
+     * （保存の操作を要しない）。端末ファイルも書く。いまと同じなら何もしない。
+     */
+    fun setDeviceColor(color: DeviceColor) {
+        if (state.value.devices.ownDevice.color == color) return
+        updateDevices { it.copy(ownDevice = it.ownDevice.copy(color = color)) }
+        writeDeviceSettings()
+        deviceFileSync.requestWrite()
+    }
+
+    /**
+     * ほかの端末 [deviceId] の端末ファイルを消し、端末の一覧と、項目とフォルダの行の目印から除く（[DeviceFileSync.delete]）。
+     * 消せなければ、そのことを状態に入れる（[DevicesState.deleteFailure]）。
+     */
+    fun deleteDevice(deviceId: String) {
+        deviceFileSync.delete(deviceId)
+    }
+
+    /** この端末の端末ファイルを書けなかったことの帯を閉じる。 */
+    fun dismissDeviceWriteFailure() {
+        updateDevices { it.copy(writeFailure = null) }
+    }
+
+    /** ほかの端末の端末ファイルを読めなかったことの帯を閉じる。 */
+    fun dismissDeviceReadFailure() {
+        updateDevices { it.copy(readFailure = null) }
+    }
+
+    /**
      * この端末に入っているブラウザを読み直し、状態に入れる。起動したときと、項目とフォルダのメニューを開くたびに呼ぶ。
      * 拡張機能を入れてブラウザを起動し直したあと、アプリを起動し直さなくても、そのブラウザでまとめて開けるようにする。
      */
@@ -752,10 +818,10 @@ class CloudMarksController(
      * 入力した設定を保存し、続けてマニフェストを読む。
      *
      * 入力が足りなければ保存しない。シークレットの欄が空なら、保存済みのものを使う。暗号化の仕組みが使えなければ、
-     * 保存を断ってそのことを見せ、使えない理由はログにだけ書く。保存できたら、読んであったツリーと溜めた削除と、操作の書き込みの結果と
-     * 元に戻せる削除を捨ててから S3 への接続を作り直し（前の S3 のクライアントは閉じ、書いている最中の操作は取り消す）、
+     * 保存を断ってそのことを見せ、使えない理由はログにだけ書く。保存できたら、読んであったツリーと溜めた削除とほかの端末と、
+     * 操作の書き込みの結果と元に戻せる削除を捨ててから S3 への接続を作り直し（前の S3 のクライアントは閉じ、書いている最中の操作は取り消す）、
      * 接続先（バケットかプレフィックス）が替わっていれば、前の接続先のローカルキャッシュのディレクトリと溜めた削除の記録のファイルを消す。
-     * 前の接続先の、開いているフォルダとツリーで開いているノードの記録は消さない。
+     * 前の接続先の、開いているフォルダとツリーで開いているノードの記録と、最後に書けた端末ファイルの記録は消さない。
      * そのあと、新しい接続先の溜めた削除の記録と、開いているフォルダとツリーで開いているノードの記録を読み、マニフェストと、開くフォルダ
      * （[BrowseState.folderToOpenIn]）の項目を読む。
      * マニフェストを読めたら、記録した開いているフォルダとツリーで開いているノードを復元してメインの画面へ戻り（読み書きできるツリーなら、
@@ -782,7 +848,10 @@ class CloudMarksController(
         updateSettings { it.copy(status = SettingsStatus.CreatingManifest) }
         connection.scope.launch {
             when (val created = connection.connection.sync.createManifest()) {
-                is CreateManifestResult.Created -> showConnectionResult(TreeReadResult.Readable(created.tree))
+                is CreateManifestResult.Created -> {
+                    showConnectionResult(TreeReadResult.Readable(created.tree))
+                    deviceFileSync.onManifestRead()
+                }
                 CreateManifestResult.AlreadyExists -> checkConnection(connection)
                 is CreateManifestResult.Failed ->
                     updateSettings { it.copy(status = SettingsStatus.ConnectionFailed(created.failure)) }
@@ -798,6 +867,7 @@ class CloudMarksController(
         storageChangeWatching.cancel()
         lastOpenedItemFollowing.cancel()
         browseViewRecording.cancel()
+        deviceFileSync.close()
         active?.let { previous ->
             previous.scope.cancel()
             previous.connection.close()
@@ -826,6 +896,7 @@ class CloudMarksController(
                 browse = it.browse.cleared(),
                 settings = storedSettingsScreen(settings).copy(status = SettingsStatus.Saving),
                 write = WriteState(),
+                devices = it.devices.disconnected(),
             )
         }
         val connection = replaceConnection(settings)
@@ -872,6 +943,7 @@ class CloudMarksController(
      * [read] でマニフェストを読み、開くフォルダ（[BrowseState.folderToOpenIn]。開いているフォルダが残っていればそれ、ツリーがまだ無ければ
      * 復元する記録（[BrowseState.viewToRestore]）のフォルダ、どちらでもなければルートフォルダ）の項目を一緒に読んで、結果を [show] に渡す。
      * マニフェストを読んでいる最中の状態にするのは、呼んだときにする。そのため、読み直すボタンを続けて押しても、2 回は読まない。
+     * マニフェストを読めたら、端末ファイルの読み書きを頼む（[DeviceFileSync.onManifestRead]）。
      * 読み書きできるツリーを読めたら、古いファイルの削除を走らせるかを確かめ（[deleteStaleFilesOnce]）、[appliesPendingDeletes] なら、
      * 続けて溜めた削除を書く（[flushPendingDeletes]）。
      *
@@ -889,6 +961,7 @@ class CloudMarksController(
         connection.scope.launch {
             val result = read { tree -> setOf(state.value.browse.folderToOpenIn(tree)) }
             show(result)
+            if (result !is TreeReadResult.Failed) deviceFileSync.onManifestRead()
             if (result !is TreeReadResult.Readable) return@launch
             deleteStaleFilesOnce(connection)
             if (appliesPendingDeletes) flushPendingDeletes(connection)
@@ -1217,7 +1290,7 @@ class CloudMarksController(
         })
     }
 
-    /** いまの接続を、走っている処理を取り消してから閉じ、[settings] の接続を作る。 */
+    /** いまの接続を、走っている処理（端末ファイルの読み書きを含む）を取り消してから閉じ、[settings] の接続を作る。 */
     private suspend fun replaceConnection(settings: ConnectionSettings): ActiveConnection {
         active?.let { previous ->
             active = null
@@ -1226,6 +1299,7 @@ class CloudMarksController(
         }
         val connection = withContext(ioDispatcher) { connect(settings) }
         val connectionScope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
+        deviceFileSync.connect(connection.sync, settings, connectionScope)
         return ActiveConnection(connection, settings, connectionScope).also { active = it }
     }
 
@@ -1288,40 +1362,50 @@ class CloudMarksController(
         scope.launch { pendingDeletesWriting.withLock { withContext(ioDispatcher) { file.write(targets) } } }
     }
 
-    /** いまの端末ごとの設定を、端末ごとの設定のファイルに書く。書き込みは 1 つずつ順に行う。 */
+    /** [storeDeviceSettings] を走らせ始める。 */
     private fun writeDeviceSettings() {
-        scope.launch {
-            withContext(ioDispatcher) {
-                deviceSettingsWriting.withLock { deviceSettingsFile.write(state.value.deviceSettings) }
-            }
+        scope.launch { storeDeviceSettings() }
+    }
+
+    /** 書くときの端末ごとの設定を、端末ごとの設定のファイルに書き、書けたら true を返す。書き込みは 1 つずつ順に行う。 */
+    private suspend fun storeDeviceSettings(): Boolean =
+        withContext(ioDispatcher) {
+            deviceSettingsWriting.withLock { deviceSettingsFile.write(state.value.deviceSettings) }
         }
+
+    /**
+     * いま開いた、フォルダ [folderId] の項目 [itemId] を、最後に開いた項目として覚える（[storeLastOpenedItem]）。
+     * 前と同じ項目でも、開いた日時を替える。
+     */
+    private fun rememberOpenedItem(itemId: String, folderId: String) {
+        storeLastOpenedItem(LastOpenedItem(itemId, folderId, clock.now().truncatedToMilliseconds()))
     }
 
     /**
-     * フォルダ [folderId] の項目 [itemId] を最後に開いた項目として、すぐに状態へ入れ、最後に開いた項目の記録のファイルに書く。
-     * いまと同じ項目で同じフォルダなら何もしない。
+     * 最後に開いた項目を [opened] にする。すぐに状態へ入れ、最後に開いた項目の記録のファイルに書き、端末ファイルを書くよう頼む。
      * 書けなければログに書き、利用者には見せない。続けて替えても、書き込みは 1 つずつ順に行い、それぞれ書くときの最後に開いた項目を書くので、
-     * 最後に替えた項目とフォルダがファイルに残る。
+     * 最後に替えた項目とフォルダと日時がファイルに残る。
      */
-    private fun rememberOpenedItem(itemId: String, folderId: String) {
-        val opened = LastOpenedItem(itemId, folderId)
-        if (state.value.lastOpenedItem == opened) return
+    private fun storeLastOpenedItem(opened: LastOpenedItem) {
         update { it.copy(lastOpenedItem = opened) }
         scope.launch {
             withContext(ioDispatcher) {
                 lastOpenedItemWriting.withLock { state.value.lastOpenedItem?.let(lastOpenedItemFile::write) }
             }
         }
+        deviceFileSync.requestWrite()
     }
 
     /**
      * 状態 [current] の最後に開いた項目が、フォルダの読めた項目（溜めた削除の項目は除く）で、記録したフォルダと別のフォルダに見つかれば
-     * （[BrowseState.loadedFolderOfItem]）、記録したフォルダをそのフォルダに替える（[rememberOpenedItem]）。
-     * 最後に開いた項目が無いか、見つからなければ何もしない。
+     * （[BrowseState.loadedFolderOfItem]）、記録したフォルダをそのフォルダに替える（[storeLastOpenedItem]）。開いた日時は替えない。
+     * 最後に開いた項目が無いか、見つからないか、記録したフォルダに見つかれば何もしない。
      */
     private fun followLastOpenedItem(current: AppState) {
         val opened = current.lastOpenedItem ?: return
-        current.browse.loadedFolderOfItem(opened.itemId)?.let { folderId -> rememberOpenedItem(opened.itemId, folderId) }
+        current.browse.loadedFolderOfItem(opened.itemId)
+            ?.takeIf { it != opened.folderId }
+            ?.let { folderId -> storeLastOpenedItem(opened.copy(folderId = folderId)) }
     }
 
     /**
@@ -1431,12 +1515,16 @@ class CloudMarksController(
     private fun updateBrowserNotice(notice: BrowserNotice?) {
         update { it.copy(browserNotice = notice) }
     }
+
+    private fun updateDevices(transform: (DevicesState) -> DevicesState) {
+        update { it.copy(devices = transform(it.devices)) }
+    }
 }
 
 /**
  * [CloudMarksController] を組み立てる。Android とデスクトップのエントリポイントが、プラットフォームごとに違うもの（ファイルの場所、
  * 認証情報を暗号化する仕組み、時計、マニフェストの `updatedBy`、S3 から読み直すきっかけの知らせ、古いファイルの削除を行うか、
- * 項目をブラウザで開く仕組み、項目をほかのアプリで開く仕組みと共有する仕組み）を渡して呼ぶ。ログは [AppFiles.logDirectory] のファイルに書く。
+ * ほかの端末の端末ファイルを消せるか、端末の名前の既定、項目をブラウザで開く仕組み、項目をほかのアプリで開く仕組みと共有する仕組み）を渡して呼ぶ。ログは [AppFiles.logDirectory] のファイルに書く。
  * 項目の favicon を取って [AppFiles.cacheDirectory] の下にキャッシュする仕組み（[createFaviconStore]）も、ここで作って [scope] で動かす。
  *
  * 呼んだ側が、作ったコントローラを [CloudMarksController.start] で動かし始め、使い終えたら [CloudMarksController.close] で閉じる。
@@ -1450,6 +1538,9 @@ class CloudMarksController(
  * デスクトップのアプリは、ほかのプロセスが S3 へ書いたことを知らせるファイルの変化を見張る Flow を作り、Android は、画面が前面に戻ったこと
  * （起動して初めて画面を出したときは知らせない）と、既定のネットワークにつながったことを合わせて知らせる Flow を返す
  * @param deletesStaleFiles 古いファイルの削除を行うか。デスクトップのアプリは行い、Android は行わない
+ * @param deletesDeviceFiles 利用者が、ほかの端末の端末ファイルを消せるか。デスクトップのアプリは消せて、Android は消せない
+ * @param defaultDeviceName 利用者がこの端末の名前を入れていないときに使う名前。空でない。Android は機種の名前、デスクトップのアプリは
+ * コンピューターの名前を渡す
  * @param browserOpener 項目をブラウザで開く仕組みを作る関数。このコントローラのログに書く関数を受け取る
  * @param itemSharer 項目をほかのアプリで開く仕組みと共有する仕組みを作る関数。このコントローラのログに書く関数を受け取る。
  * Android は渡し、デスクトップのアプリは null を渡す
@@ -1462,6 +1553,8 @@ fun createCloudMarksController(
     updatedBy: String,
     storageChanges: (log: (String) -> Unit) -> Flow<Unit>,
     deletesStaleFiles: Boolean,
+    deletesDeviceFiles: Boolean,
+    defaultDeviceName: String,
     browserOpener: (log: (String) -> Unit) -> BrowserOpener,
     itemSharer: ((log: (String) -> Unit) -> ItemSharer)?,
     scope: CoroutineScope,
@@ -1475,6 +1568,8 @@ fun createCloudMarksController(
         scope = scope,
         storageChanges = storageChanges(log::write),
         deletesStaleFiles = deletesStaleFiles,
+        deletesDeviceFiles = deletesDeviceFiles,
+        defaultDeviceName = defaultDeviceName,
         browserOpener = browserOpener(log::write),
         itemSharer = itemSharer?.invoke(log::write),
         favicons = createFaviconStore(appFiles.cacheDirectory, scope, log::write),

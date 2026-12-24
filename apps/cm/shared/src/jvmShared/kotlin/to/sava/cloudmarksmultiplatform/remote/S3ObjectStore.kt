@@ -122,6 +122,7 @@ class S3ObjectStore internal constructor(
             when (condition) {
                 is PutCondition.IfMatch -> ifMatch = condition.eTag
                 PutCondition.IfNoneMatchAny -> ifNoneMatch = "*"
+                PutCondition.Unconditional -> Unit
             }
         }
         return try {

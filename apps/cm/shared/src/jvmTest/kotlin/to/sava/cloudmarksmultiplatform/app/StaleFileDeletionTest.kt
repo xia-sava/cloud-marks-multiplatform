@@ -11,6 +11,7 @@ import to.sava.cloudmarksmultiplatform.remote.FakeObjectStore.GetFault
 import to.sava.cloudmarksmultiplatform.remote.FakeObjectStore.ListFault
 import to.sava.cloudmarksmultiplatform.remote.FakeObjectStore.Request
 import to.sava.cloudmarksmultiplatform.settings.SETTINGS
+import to.sava.cloudmarksmultiplatform.storage.foldersKeyPrefix
 import to.sava.cloudmarksmultiplatform.sync.A_ITEMS
 import to.sava.cloudmarksmultiplatform.sync.FOLDER_A
 import to.sava.cloudmarksmultiplatform.sync.fileId
@@ -46,8 +47,11 @@ private fun ControllerFixture.record(time: Instant) {
 private fun ControllerFixture.recorded(): Instant? =
     recordFile.takeIf { it.exists() }?.let { Instant.parse(Files.readString(it).trim()) }
 
+/** 古いファイルの削除のための一覧（項目ファイルの一覧）か。 */
+private val ControllerFixture.isFoldersList: (String) -> Boolean get() = { keyPrefix -> keyPrefix == foldersKeyPrefix(store.prefix) }
+
 /** 古いファイルの削除のための一覧を読んだ回数。 */
-private val ControllerFixture.listRequests: Int get() = store.requests.count { it is Request.ListPage }
+private val ControllerFixture.listRequests: Int get() = store.requests.count { it is Request.ListPage && isFoldersList(it.key) }
 
 /** マニフェストから参照されず、猶予を過ぎた A の項目ファイルを置き、そのキーを返す。 */
 private fun ControllerFixture.putStaleFile(): String =
@@ -121,7 +125,7 @@ class StaleFileDeletionTest {
     @Test
     fun failedDeletionIsNotRecorded() = runTest {
         val cases: List<Pair<String, (ControllerFixture) -> Unit>> = listOf(
-            "一覧が 403" to { it.store.onNextList(ListFault.Forbidden) },
+            "一覧が 403" to { it.store.onNextList(ListFault.Forbidden, key = it.isFoldersList) },
             "消せなかったファイルがある" to { it.store.onNextDelete(DeleteFault.Forbidden) },
         )
         cases.forEach { (name, fault) ->
@@ -141,7 +145,7 @@ class StaleFileDeletionTest {
     // 古いファイルの削除を走らせるかは、起動して最初にツリーを読めたときだけ確かめる。読み直しても、もう一度は走らせない
     @Test
     fun checksOnlyOnFirstTreeRead() = runTest {
-        val fixture = started { it.store.onNextList(ListFault.Forbidden) }
+        val fixture = started { it.store.onNextList(ListFault.Forbidden, key = it.isFoldersList) }
         assertEquals(1, fixture.listRequests)
 
         fixture.controller.reload()

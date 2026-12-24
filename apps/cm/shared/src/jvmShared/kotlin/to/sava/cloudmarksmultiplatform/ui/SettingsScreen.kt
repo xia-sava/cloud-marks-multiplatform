@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import to.sava.cloudmarksmultiplatform.app.DevicesState
 import to.sava.cloudmarksmultiplatform.app.SettingsScreenState
 import to.sava.cloudmarksmultiplatform.app.SettingsStatus
 import to.sava.cloudmarksmultiplatform.settings.DisplayScale
@@ -77,13 +78,14 @@ private const val PREFIX_HINT = "空欄にすると、バケットの直下に�
  * 表示の大きさは、選ぶとすぐに [onDisplayScaleChange] へ渡し、保存の操作を要しない。保存の最中でも選べる。
  * タブの読み込み方も同じく、欄に正しい数（同時に読み込むタブの数は 1 以上、先に読み込むタブの数は 0 以上の整数）を入れるたびに
  * [onTabLoadingChange] へ渡す（[TabCountField]）。
- * その下に、以前の状態に戻す画面を開くボタン（[REVISIONS_TITLE]）と、その説明（[REVISIONS_DESCRIPTION]）を置く。
+ * その下に「端末」の節（[DeviceSection]）を、さらにその下に、以前の状態に戻す画面を開くボタン（[REVISIONS_TITLE]）と、その説明（[REVISIONS_DESCRIPTION]）を置く。
  * [update] があれば、末尾に「アプリの更新」の節（[UpdateSection]）を置く。
  * 画面全体を縦にスクロールし、画面の右端に縦のスクロールバー（[ListVerticalScrollbar]）を出す。入力欄を並べる幅が画面より狭くても、
  * スクロールバーは画面の右端に出す。
  *
  * @param displayScale いまの表示の大きさ
  * @param tabLoading いまのタブの読み込み方。null なら、その見出しと欄を出さない（まとめて開けないプラットフォーム）
+ * @param devices この端末の名前と色と、ほかの端末
  * @param canRestore 以前の状態に戻すことを受け付けるか。偽なら、以前の状態に戻す画面を開くボタンを押せない
  * @param update アプリの更新の状態。null なら、「アプリの更新」の節を出さない（更新の仕組みを持たない起動のしかた）
  * @param onEdit 入力を変えたときに、変えたあとの入力を渡す
@@ -91,6 +93,7 @@ private const val PREFIX_HINT = "空欄にすると、バケットの直下に�
  * @param onCreateManifest マニフェストが無いと分かったあとで、マニフェストを作る
  * @param onDisplayScaleChange 表示の大きさを選んだときに、選んだ段を渡す
  * @param onTabLoadingChange タブの読み込み方の欄に正しい値を入れたときに、変えたあとの読み込み方を渡す
+ * @param deviceActions 「端末」の節の操作
  * @param onOpenRevisions 以前の状態に戻す画面を開く
  * @param updateActions 「アプリの更新」の節の操作。[update] が null なら呼ばれない
  */
@@ -99,6 +102,7 @@ internal fun SettingsScreen(
     settings: SettingsScreenState,
     displayScale: DisplayScale,
     tabLoading: TabLoading?,
+    devices: DevicesState,
     canRestore: Boolean,
     update: UpdateState?,
     onEdit: (SettingsForm) -> Unit,
@@ -106,6 +110,7 @@ internal fun SettingsScreen(
     onCreateManifest: () -> Unit,
     onDisplayScaleChange: (DisplayScale) -> Unit,
     onTabLoadingChange: (TabLoading) -> Unit,
+    deviceActions: DeviceActions,
     onOpenRevisions: () -> Unit,
     updateActions: UpdateActions,
     modifier: Modifier = Modifier,
@@ -178,6 +183,8 @@ internal fun SettingsScreen(
                         hint = LOAD_AHEAD_HINT,
                     ) { onTabLoadingChange(loading.copy(loadAhead = it)) }
                 }
+                HorizontalDivider()
+                DeviceSection(devices, deviceActions)
                 HorizontalDivider()
                 Button(onClick = onOpenRevisions, enabled = canRestore) { Text(REVISIONS_TITLE) }
                 Text(

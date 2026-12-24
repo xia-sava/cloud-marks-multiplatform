@@ -60,7 +60,7 @@ class CloudMarksControllerStorageChangeTest {
         val eTag = assertNotNull(fixture.state.browse.tree).eTag
         val expandedBefore = fixture.state.browse.expandedFolders
         fixture.store.addFolderAsOtherWriter(OTHER_FOLDER)
-        val requestsBefore = fixture.store.requests.size
+        val requestsBefore = fixture.treeRequests.size
 
         fixture.storageChanges.emit(Unit)
         runCurrent()
@@ -68,7 +68,7 @@ class CloudMarksControllerStorageChangeTest {
         val browse = fixture.state.browse
         assertEquals(
             listOf(Request.Get(manifestKey(fixture.store.prefix), ifNoneMatch = eTag)),
-            fixture.store.requests.drop(requestsBefore),
+            fixture.treeRequests.drop(requestsBefore),
         )
         assertEquals(fixture.store.storedManifest(), browse.tree?.manifest)
         assertEquals(FOLDER_A, browse.currentFolderId)

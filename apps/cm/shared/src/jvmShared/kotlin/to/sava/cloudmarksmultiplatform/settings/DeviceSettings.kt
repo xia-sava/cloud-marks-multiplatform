@@ -1,5 +1,7 @@
 package to.sava.cloudmarksmultiplatform.settings
 
+import to.sava.cloudmarksmultiplatform.storage.DeviceColor
+
 /** 同時に読み込むタブの数の下限。 */
 const val MINIMUM_TAB_COUNT = 1
 
@@ -30,15 +32,30 @@ data class TabLoading(
 }
 
 /**
- * 端末ごとの設定。S3 に載せない。
+ * この端末の、端末ファイル（`docs/storage-format.md` の「端末ファイル」）に使う ID と、ほかの端末に見せる名前と色。
+ *
+ * @property id 端末の ID。端末ファイルを初めて書くときに振る。まだ振っていなければ null
+ * @property name 利用者が設定の画面で入れた端末の名前。空でない。入れていなければ null で、プラットフォームごとの既定の名前を使う
+ * @property color 端末の色。まだ決めていなければ null。ほかの端末の端末ファイルを読めたときに既定の色に決めるか、利用者が設定の画面で選ぶ
+ */
+data class OwnDevice(val id: String? = null, val name: String? = null, val color: DeviceColor? = null)
+
+/**
+ * 端末ごとの設定。端末のファイルに持つ。[ownDevice] の名前と色は、端末ファイルにして S3 にも置き、ほかの端末に見せる。
+ * ほかの設定は S3 に載せない。
  *
  * @property displayScale 画面全体の表示の大きさ
  * @property tabLoading 2 つ以上の項目をまとめてブラウザで開くときの、タブの読み込み方
+ * @property ownDevice この端末の ID・名前・色
  */
 data class DeviceSettings(
     val displayScale: DisplayScale = DisplayScale.DEFAULT,
     val tabLoading: TabLoading = TabLoading(),
+    val ownDevice: OwnDevice = OwnDevice(),
 )
+
+/** 入力した [text] を、端末の名前として読む。最初の改行とその後ろ（[firstLineOf]）と、前後の空白は除く。空なら null。 */
+fun parseDeviceName(text: String): String? = firstLineOf(text).trim().ifEmpty { null }
 
 /** 入力した [text] を、同時に読み込むタブの数として読む。前後の空白は除く。[MINIMUM_TAB_COUNT] 以上の整数でなければ null。 */
 fun parseTabCount(text: String): Int? = parseCount(text, MINIMUM_TAB_COUNT)
