@@ -31,29 +31,31 @@ internal fun listFailureOf(result: ListObjectsResult): SyncFailure =
 /**
  * マニフェストから参照されなくなった項目ファイルを消す。手順は `docs/storage-format.md` の「古いファイルの削除」のとおり。
  *
- * マニフェストはローカルキャッシュを使わずに GET し、読み書きできるもののときだけ続ける。
- * `<プレフィックス>/folders/` の一覧を最後まで読み、`folders/<UUID>/<UUID>.jsonl.gz` の形に厳密に合い、
- * マニフェストのどのフォルダの `<id>/<items>` の組とも一致せず、一覧の応答の `Date` と `LastModified` の差が猶予
- * （[STALE_FILE_GRACE_PERIOD]）を過ぎたキーを、1 つずつ消す。
+ * `<プレフィックス>/folders/` の一覧を最後まで読んでから、マニフェストをローカルキャッシュを使わずに GET し、読み書きできるもののときだけ続ける。
+ * `folders/<UUID>/<UUID>.jsonl.gz` の形に厳密に合い、マニフェストのどのフォルダの `<id>/<items>` の組とも一致せず、
+ * 一覧の応答の `Date` と `LastModified` の差が猶予（[STALE_FILE_GRACE_PERIOD]）を過ぎたキーを、1 つずつ消す。
+ *
+ * 一覧で猶予を過ぎていたファイルを、あとから読んだマニフェストが参照していなければ、そのあとで参照されることは無い。そのため、
+ * 途中でどれだけ長く止まっても、参照されているファイルは消さない。
  */
 internal class StaleFileDeleter(
     private val store: ObjectStore,
     private val reader: TreeReader,
 ) {
     suspend fun delete(): DeleteStaleFilesResult {
-        val manifest = when (val read = reader.readManifest(useCache = false)) {
-            is ManifestRead.Unusable -> return DeleteStaleFilesResult.Failed(read.failure)
+        val listed = when (val result = store.list(foldersKeyPrefix(store.prefix))) {
+            is ListObjectsResult.Listed -> result
+            ListObjectsResult.Forbidden, is ListObjectsResult.Unknown, is ListObjectsResult.Failed ->
+                return DeleteStaleFilesResult.Failed(listFailureOf(result))
+        }
+        return when (val read = reader.readManifest(useCache = false)) {
+            is ManifestRead.Unusable -> DeleteStaleFilesResult.Failed(read.failure)
             is ManifestRead.Usable ->
                 if (read.readOnly) {
-                    return DeleteStaleFilesResult.Failed(SyncFailure.ReadOnly(read.manifest.header.version, read.manifest.header.readableBy))
+                    DeleteStaleFilesResult.Failed(SyncFailure.ReadOnly(read.manifest.header.version, read.manifest.header.readableBy))
                 } else {
-                    read.manifest
+                    deleteStale(read.manifest, listed.objects, listed.serverTime)
                 }
-        }
-        return when (val listed = store.list(foldersKeyPrefix(store.prefix))) {
-            is ListObjectsResult.Listed -> deleteStale(manifest, listed.objects, listed.serverTime)
-            ListObjectsResult.Forbidden, is ListObjectsResult.Unknown, is ListObjectsResult.Failed ->
-                DeleteStaleFilesResult.Failed(listFailureOf(listed))
         }
     }
 

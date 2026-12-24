@@ -206,7 +206,7 @@ class StaleFileDeleteTest {
         assertEquals(stale.sorted(), fixture.deleteRequests().map { it.key }.sorted())
     }
 
-    // マニフェストが読み書きできるものでないとき（読むだけ・更新が要る・壊れている・無い・GET の失敗）は、一覧も読まず、何も消さない
+    // マニフェストが読み書きできるものでないとき（読むだけ・更新が要る・壊れている・無い・GET の失敗）は、何も消さない
     @Test
     fun deletesNothingUnlessManifestIsReadable() = runTest {
         val cases: List<Pair<(SyncFixture) -> Unit, SyncFailure>> = listOf(
@@ -229,7 +229,6 @@ class StaleFileDeleteTest {
             assertEquals(DeleteStaleFilesResult.Failed(expected), result, "$expected")
             assertTrue(fixture.exists(stale), "$expected")
             assertTrue(fixture.deleteRequests().isEmpty(), "$expected")
-            assertTrue(fixture.store.requests.none { it is Request.ListPage }, "$expected")
         }
     }
 
@@ -273,7 +272,8 @@ class StaleFileDeleteTest {
         assertEquals(success(deleted = 1), result)
         assertTrue(fixture.exists(newFile))
         assertTrue(!fixture.exists(oldFile))
-        assertEquals(Request.Get(fixture.manifestKey, ifNoneMatch = null), fixture.store.requests[requestsBefore])
+        val gets = fixture.store.requests.drop(requestsBefore).filterIsInstance<Request.Get>()
+        assertEquals(listOf(Request.Get(fixture.manifestKey, ifNoneMatch = null)), gets)
         assertEquals(cachedETag, fixture.cache.manifest()?.eTag)
     }
 
@@ -346,23 +346,45 @@ class StaleFileDeleteTest {
         assertEquals((referenced + withinGrace + fixture.manifestKey).toSet(), fixture.store.keys)
     }
 
-    // マニフェストを読んでから一覧を読むまでのあいだにほかの端末が書いても、新しく置かれた項目ファイルは猶予の中なので消さず、
-    // 替わる前の項目ファイルは、読んだマニフェストが参照しているので消さない。替わる前のものは、次の削除で消す
+    // 一覧を読んでからマニフェストを読むまでのあいだにほかの端末が書いても、新しく置かれた項目ファイルは一覧に無いので消さない。
+    // 替わる前の項目ファイルは、読んだマニフェストが参照していないので消す
     @Test
     fun keepsFilesWrittenByAnotherDeviceDuringDeletion() = runTest {
         val fixture = SyncFixture()
         fixture.seedReferenced(LONG_AGO)
         val oldFile = fixture.itemsFileKey(FOLDER_A, A_FILE_ID)
         val newFile = fixture.itemsFileKey(FOLDER_A, fileId(9))
-        fixture.store.onNextList(ListFault.RunBefore { fixture.store.replaceItemsAsOtherWriter(FOLDER_A, fileId(9), listOf(item(9))) })
-
-        assertEquals(success(withinGrace = 1), fixture.sync.deleteStaleFiles())
-        assertTrue(fixture.exists(oldFile))
-        assertTrue(fixture.exists(newFile))
+        val writeAsOther = GetFault.RunBefore { fixture.store.replaceItemsAsOtherWriter(FOLDER_A, fileId(9), listOf(item(9))) }
+        fixture.store.onNextGet(writeAsOther, fixture.isManifest)
 
         assertEquals(success(deleted = 1), fixture.sync.deleteStaleFiles())
         assertTrue(!fixture.exists(oldFile))
         assertTrue(fixture.exists(newFile))
+    }
+
+    // S3 への最初のリクエストの前か、一覧を読んだあとマニフェストを読む前に、猶予より長く止まり、そのあいだにほかの端末が書いていても、
+    // いまのマニフェストが参照している項目ファイルは消さない
+    @Test
+    fun keepsReferencedFilesAfterStoppingLongerThanGrace() = runTest {
+        val stops: List<Pair<String, (SyncFixture, suspend () -> Unit) -> Unit>> = listOf(
+            "一覧の前" to { fixture, stop -> fixture.store.onNextList(ListFault.RunBefore(stop)) },
+            "マニフェストの GET の前" to { fixture, stop -> fixture.store.onNextGet(GetFault.RunBefore(stop), fixture.isManifest) },
+        )
+
+        stops.forEach { (name, stopAt) ->
+            val fixture = SyncFixture()
+            val (rootFile, oldFile) = fixture.seedReferenced(LONG_AGO)
+            val newFile = fixture.itemsFileKey(FOLDER_A, fileId(9))
+            stopAt(fixture) {
+                fixture.store.replaceItemsAsOtherWriter(FOLDER_A, fileId(9), listOf(item(9)))
+                fixture.store.serverTime += 25.hours
+            }
+
+            assertEquals(success(deleted = 1), fixture.sync.deleteStaleFiles(), name)
+            assertTrue(fixture.exists(rootFile), name)
+            assertTrue(fixture.exists(newFile), name)
+            assertTrue(!fixture.exists(oldFile), name)
+        }
     }
 
     // 失敗が無ければ、最後の失敗の説明は無い
