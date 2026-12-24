@@ -9,9 +9,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import to.sava.cloudmarksmultiplatform.browse.DeviceMark
@@ -42,10 +41,10 @@ private fun SemanticsNodeInteraction.labelBounds(): Rect =
     unclippedBounds().let { it.copy(left = it.left - LABEL_PADDING, right = it.right + LABEL_PADDING) }
 
 @OptIn(ExperimentalTestApi::class)
-private fun ComposeUiTest.labelBounds(name: String): Rect = onNodeWithText(name).labelBounds()
+private fun ComposeUiTest.labelBounds(name: String): Rect = onNodeWithContentDescription(deviceLabelDescription(name)).labelBounds()
 
 @OptIn(ExperimentalTestApi::class)
-private fun ComposeUiTest.dotBounds(name: String): Rect = onNodeWithContentDescription(name).unclippedBounds()
+private fun ComposeUiTest.dotBounds(name: String): Rect = onNodeWithContentDescription(deviceDotDescription(name)).unclippedBounds()
 
 class FittedWidthsTest {
     // 収まるなら、どれもそのまま。収まらなければ、等分した幅より短いものはそのままにし、余りを長いものへ回す。並びは替えない
@@ -76,7 +75,9 @@ class DeviceMarkViewsTest {
         }
 
         val long = labelBounds(LONG_NAME)
-        val (short, shortAlone) = onAllNodesWithText(SHORT_NAME).let { nodes -> listOf(nodes[0], nodes[1]) }.map { it.labelBounds() }
+        val (short, shortAlone) = onAllNodesWithContentDescription(deviceLabelDescription(SHORT_NAME))
+            .let { nodes -> listOf(nodes[0], nodes[1]) }
+            .map { it.labelBounds() }
         assertEquals(shortAlone.width, short.width)
         assertTrue(long.width > AVAILABLE_WIDTH / 2, "$long")
         assertTrue(long.right < short.left && short.right <= AVAILABLE_WIDTH, "$long $short")

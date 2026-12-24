@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,7 +67,7 @@ internal fun DeviceLabels(marks: List<DeviceMark>, modifier: Modifier = Modifier
     }
 }
 
-/** 端末の名前のラベル 1 つ。 */
+/** 端末の名前のラベル 1 つ。読み上げでは、名前の代わりに説明（[deviceLabelDescription]）を読む。 */
 @Composable
 private fun DeviceLabel(mark: DeviceMark) {
     val colors = LocalDeviceColors.current.of(mark.color)
@@ -79,19 +80,24 @@ private fun DeviceLabel(mark: DeviceMark) {
         modifier = Modifier
             .widthIn(max = DEVICE_LABEL_MAX_WIDTH)
             .background(colors.container, DEVICE_LABEL_SHAPE)
-            .padding(horizontal = DEVICE_LABEL_HORIZONTAL_PADDING, vertical = DEVICE_LABEL_VERTICAL_PADDING),
+            .padding(horizontal = DEVICE_LABEL_HORIZONTAL_PADDING, vertical = DEVICE_LABEL_VERTICAL_PADDING)
+            .clearAndSetSemantics { contentDescription = deviceLabelDescription(mark.name) },
     )
 }
 
 /**
  * フォルダの行に出す、最後に開いた項目がそのフォルダの中にあるほかの端末 [marks] の丸。端末ごとに、端末の色の丸を横に並べ、
- * 読み上げの説明に端末の名前を付ける。並べた幅は、使える幅の [DEVICE_MARKS_MAX_FRACTION] までにする。並べて収まらなければ、
+ * 読み上げの説明（[deviceDotDescription]）を付ける。並べた幅は、使える幅の [DEVICE_MARKS_MAX_FRACTION] までにする。並べて収まらなければ、
  * 丸の大きさは変えずに、重ねて並べる。
  */
 @Composable
 internal fun DeviceDots(marks: List<DeviceMark>, modifier: Modifier = Modifier) {
     Layout(
-        content = { marks.forEach { mark -> DeviceColorDot(mark.color, Modifier.semantics { contentDescription = mark.name }) } },
+        content = {
+            marks.forEach { mark ->
+                DeviceColorDot(mark.color, Modifier.semantics { contentDescription = deviceDotDescription(mark.name) })
+            }
+        },
         modifier = modifier,
     ) { measurables, constraints ->
         val placeables = measurables.map { it.measure(Constraints()) }

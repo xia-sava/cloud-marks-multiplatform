@@ -212,6 +212,12 @@ internal const val NO_OTHER_DEVICES_NOTICE = "ほかの端末はまだありま�
 internal fun lastOpenedAtLine(time: Instant, timeZone: TimeZone = TimeZone.currentSystemDefault()): String =
     "最後に開いた日時：${formatLocalTime(time, timeZone)}"
 
+/** 項目の行の、端末 [name] のラベルの読み上げの説明。 */
+internal fun deviceLabelDescription(name: String): String = "$name で最後に開いた項目"
+
+/** フォルダの行の、端末 [name] の色の丸の読み上げの説明。 */
+internal fun deviceDotDescription(name: String): String = "$name で最後に開いた項目があります"
+
 /** ほかの端末の端末ファイルを消す確認の題。 */
 internal const val DELETE_DEVICE_TITLE = "端末を削除しますか？"
 

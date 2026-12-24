@@ -480,6 +480,13 @@ class MessagesTest {
         assertEquals("最後に開いた日時：2026/01/02 03:04", lastOpenedAtLine(Instant.parse("2026-01-02T03:04:05Z"), TimeZone.UTC))
     }
 
+    // ほかの端末の目印の読み上げの説明は、端末の名前を入れ、何の目印かを伝える
+    @Test
+    fun deviceMarkDescriptionsTellWhatTheyMark() {
+        assertEquals("Pixel 9 で最後に開いた項目", deviceLabelDescription("Pixel 9"))
+        assertEquals("Pixel 9 で最後に開いた項目があります", deviceDotDescription("Pixel 9"))
+    }
+
     // 端末を消す確認の本文は、端末の名前を入れる
     @Test
     fun deleteDeviceConfirmationQuotesName() {

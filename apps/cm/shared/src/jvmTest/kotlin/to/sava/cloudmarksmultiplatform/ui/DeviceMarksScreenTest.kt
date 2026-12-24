@@ -4,13 +4,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
@@ -50,9 +50,15 @@ private fun ControllerFixture.placeOpened(id: Int, name: String, n: Int, folder:
     store.placeDeviceFile(deviceId(id), DeviceFile(name, color, OpenedItem(item(n).id, folder)))
 }
 
-/** ラベルの、文が [name] の要素。行にまとめる前の要素で探す。 */
+/** 端末 [name] のラベルか、ラベルのある行か。 */
+private fun hasLabel(name: String): SemanticsMatcher = hasContentDescription(deviceLabelDescription(name))
+
+/** 端末 [name] の丸のある行か。 */
+private fun hasDot(name: String): SemanticsMatcher = hasContentDescription(deviceDotDescription(name))
+
+/** 端末 [name] のラベルの要素。行にまとめる前の要素で探す。 */
 @OptIn(ExperimentalTestApi::class)
-private fun ComposeUiTest.label(name: String): SemanticsNodeInteraction = onNodeWithText(name, useUnmergedTree = true)
+private fun ComposeUiTest.label(name: String): SemanticsNodeInteraction = onNode(hasLabel(name), useUnmergedTree = true)
 
 /** 項目とフォルダの行に出す、ほかの端末の目印。 */
 @OptIn(ExperimentalTestApi::class)
@@ -73,8 +79,8 @@ class DeviceMarksScreenTest {
         itemRow(2).performMouseInput { click() }
         moveMouseToBlank()
 
-        itemRow(1).assert(hasText("Pixel 9")).assert(hasText("書斎の PC"))
-        itemRow(2).assert(!hasText("Pixel 9") and !hasText("書斎の PC"))
+        itemRow(1).assert(hasLabel("Pixel 9")).assert(hasLabel("書斎の PC"))
+        itemRow(2).assert(!hasLabel("Pixel 9") and !hasLabel("書斎の PC"))
         label(DEFAULT_DEVICE_NAME).assertDoesNotExist()
         val row = itemRow(1).unclippedBounds()
         val first = label("Pixel 9").unclippedBounds()
@@ -101,15 +107,15 @@ class DeviceMarksScreenTest {
         ) {
             itemRow(1).assertIsDisplayed()
             val row = itemRow(1).unclippedBounds()
-            val labels = onAllNodes(hasText(names[0]) or hasText(names[1]), useUnmergedTree = true).fetchSemanticsNodes()
+            val labels = onAllNodes(hasLabel(names[0]) or hasLabel(names[1]), useUnmergedTree = true).fetchSemanticsNodes()
 
             assertEquals(3, labels.size)
             labels.forEach { assertTrue(it.size.width <= LABEL_MAX_WIDTH && it.positionInRoot.x > row.center.x, "${it.boundsInRoot} $row") }
         }
     }
 
-    // ルートフォルダからその項目が入っているフォルダまで（ルートフォルダは除く）の、ツリーの行とリストの子のフォルダの行に、端末の名前を
-    // 読み上げの説明にした丸を出す。フォルダを開くと、項目の行にラベルを出す
+    // ルートフォルダからその項目が入っているフォルダまで（ルートフォルダは除く）の、ツリーの行とリストの子のフォルダの行に、
+    // 読み上げの説明を付けた丸を出す。フォルダを開くと、項目の行にラベルを出す
     @Test
     fun foldersContainingItemShowDots() = runCloudMarksScreenTest(
         temporaryFolder,
@@ -118,10 +124,10 @@ class DeviceMarksScreenTest {
             fixture.placeOpened(3, "タブレット", n = 3, FOLDER_A, color = "magenta")
         },
     ) {
-        val hasDots = hasContentDescription("Pixel 9") and hasContentDescription("タブレット")
+        val hasDots = hasDot("Pixel 9") and hasDot("タブレット")
         treeRow("A").assert(hasDots)
         listFolderRow("A").assert(hasDots)
-        val noDots = !hasContentDescription("Pixel 9") and !hasContentDescription("タブレット")
+        val noDots = !hasDot("Pixel 9") and !hasDot("タブレット")
         treeRow("B").assert(noDots)
         listFolderRow("B").assert(noDots)
         label("Pixel 9").assertDoesNotExist()
@@ -130,7 +136,7 @@ class DeviceMarksScreenTest {
         waitForIdle()
 
         treeRow(ROOT_FOLDER_LABEL).assert(noDots)
-        itemRow(3).assert(hasText("Pixel 9")).assert(hasText("タブレット"))
+        itemRow(3).assert(hasLabel("Pixel 9")).assert(hasLabel("タブレット"))
     }
 
     // 項目を消すと、その項目のラベルもフォルダの丸も消える
@@ -139,7 +145,7 @@ class DeviceMarksScreenTest {
         temporaryFolder,
         arrange = { fixture -> fixture.placeOpened(2, "Pixel 9", n = 3, FOLDER_A) },
     ) { fixture ->
-        treeRow("A").assert(hasContentDescription("Pixel 9"))
+        treeRow("A").assert(hasDot("Pixel 9"))
 
         fixture.controller.openFolder(FOLDER_A)
         waitForIdle()
@@ -148,8 +154,8 @@ class DeviceMarksScreenTest {
         treeRow(ROOT_FOLDER_LABEL).performMouseInput { click() }
         waitForIdle()
 
-        treeRow("A").assert(!hasContentDescription("Pixel 9"))
-        listFolderRow("A").assert(!hasContentDescription("Pixel 9"))
+        treeRow("A").assert(!hasDot("Pixel 9"))
+        listFolderRow("A").assert(!hasDot("Pixel 9"))
     }
 
     // 検索の結果の項目の行にも、同じラベルを出す
@@ -160,8 +166,8 @@ class DeviceMarksScreenTest {
     ) {
         search("title")
 
-        itemRow(3).assert(hasText("Pixel 9"))
-        itemRow(1).assert(!hasText("Pixel 9"))
+        itemRow(3).assert(hasLabel("Pixel 9"))
+        itemRow(1).assert(!hasLabel("Pixel 9"))
     }
 
     // 端末ファイルを書けなかったことと読めなかったことは、メインの画面の帯で伝え、それぞれ閉じられる
