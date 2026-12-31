@@ -123,7 +123,7 @@ data class SettingsScreenState(
     val canReturn: Boolean = false,
 )
 
-/** 項目をブラウザかほかのアプリで開こうとして（共有を含む）、利用者に伝えること。 */
+/** 項目をブラウザかほかのアプリで開こうとして（共有を含む）か、項目の URL をコピーしようとして、利用者に伝えること。 */
 sealed interface BrowserNotice {
     /** ブラウザの一覧に既定のブラウザが無く、ブラウザを調べずに既定のブラウザで開こうとして、開けなかった。 */
     data object DefaultBrowserLaunchFailed : BrowserNotice
@@ -145,6 +145,9 @@ sealed interface BrowserNotice {
 
     /** 項目をほかのアプリで開くか共有しようとして、ほかの理由で、受け取るアプリの一覧を出せなかった。理由はログにだけ書く。 */
     data object ShareFailed : BrowserNotice
+
+    /** 項目の URL をクリップボードへ入れられなかった。理由はログにだけ書く。 */
+    data object UrlCopyFailed : BrowserNotice
 }
 
 /**
@@ -168,7 +171,8 @@ data class LastOpenedItem(val itemId: String, val folderId: String?, val openedA
  * 項目を選んでいるあいだの AppBar の、その他のオプションのメニューと、項目の行を長押ししたときのメニューに、ほかのアプリで開く行と
  * 共有の行を出さない
  * @property browsers この端末に入っているブラウザ。項目とフォルダのメニューに、ブラウザで開く行として並べる
- * @property browserNotice 項目をブラウザかほかのアプリで開こうとして（共有を含む）、利用者に伝えること。無いか、閉じたら null
+ * @property browserNotice 項目をブラウザかほかのアプリで開こうとして（共有を含む）か、項目の URL をコピーしようとして、利用者に伝えること。
+ * 無いか、閉じたら null
  * @property lastOpenedItem この端末で最後に開いた項目。リストのその項目の行と、ルートフォルダからその項目が入っているフォルダまでの
  * フォルダ（ルートフォルダは除く。[BrowseState.foldersContainingItem]）の、ツリーの行とリストの子のフォルダの行を強調する。
  * 項目が消えても替えない。フォルダの読めた項目で、記録したフォルダと別のフォルダに見つかれば、記録したフォルダをそのフォルダに替える

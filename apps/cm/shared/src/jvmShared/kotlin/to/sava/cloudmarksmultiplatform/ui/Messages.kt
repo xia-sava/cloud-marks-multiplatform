@@ -264,6 +264,9 @@ internal const val FOLDER_BROKEN_FOR_BROWSER_NOTICE = "フォルダのデータ�
 /** 項目をほかのアプリで開くか共有しようとして、受け取れるアプリが無かったことを伝える文。 */
 internal const val NO_APP_FOR_URL_NOTICE = "この URL を開けるアプリがありません。"
 
+/** 項目の URL をクリップボードへ入れられなかったことを伝える文。 */
+internal const val URL_COPY_FAILED_NOTICE = "URL をコピーできませんでした。もう一度お試しください。"
+
 /** 項目とフォルダのメニューの、ブラウザ [browserName] で開く行。 */
 internal fun openInBrowserLabel(browserName: String): String = "$browserName で開く"
 
@@ -276,7 +279,7 @@ internal fun commandUndeliveredNotice(browserName: String): String =
         "$browserName に Cloud Marks の拡張機能が入っていて、有効になっているか確認してください。"
 
 /**
- * 項目をブラウザかほかのアプリで開こうとして（共有を含む）伝えることを、利用者に見せる文にする。フォルダの項目を読めなかったときは、
+ * 項目をブラウザかほかのアプリで開こうとして（共有を含む）か、項目の URL をコピーしようとして伝えることを、利用者に見せる文にする。フォルダの項目を読めなかったときは、
  * 読めなかった理由の文にする。ほかのアプリで開くか共有しようとして、受け取れるアプリが無かったこと以外の理由で出せなかったときは、
  * 既定のブラウザを起動できなかったときと同じ文にする。
  */
@@ -289,6 +292,7 @@ internal fun describeBrowserNotice(notice: BrowserNotice): UiMessage =
         is BrowserNotice.FolderBroken -> UiMessage(FOLDER_BROKEN_FOR_BROWSER_NOTICE, notice.problem.toString())
         BrowserNotice.NoAppForItem -> UiMessage(NO_APP_FOR_URL_NOTICE)
         BrowserNotice.ShareFailed -> UiMessage(DEFAULT_BROWSER_LAUNCH_FAILED)
+        BrowserNotice.UrlCopyFailed -> UiMessage(URL_COPY_FAILED_NOTICE)
     }
 
 /** 項目を [count] 件消したあとの、お知らせの本文。 */

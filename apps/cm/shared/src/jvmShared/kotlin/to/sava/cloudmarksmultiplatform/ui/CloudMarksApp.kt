@@ -367,7 +367,7 @@ private fun CloudMarksScreen(
     val shareActions = remember(state.sharesItems, controller) {
         ItemShareActions(onOpenInOtherApp = controller::openItemInOtherApp, onShare = controller::shareItem).takeIf { state.sharesItems }
     }
-    val onCopyUrls = rememberUrlCopy(onFailure = controller::logUrlCopyFailure)
+    val onCopyUrls = rememberUrlCopy(onStart = controller::dismissBrowserNotice, onFailure = controller::notifyUrlCopyFailure)
     val canApplyUpdate = !state.write.writing
     val updateActions = remember(updater, canApplyUpdate, onReadyToExit) { updateActionsOf(updater, canApplyUpdate, onReadyToExit) }
     val deviceActions = remember(controller) {
@@ -653,7 +653,7 @@ private fun PaneDivider(onDrag: (Dp) -> Unit, modifier: Modifier = Modifier) {
 
 /**
  * メインの画面の、AppBar の下に並べる帯。マニフェストを読んだ様子（[BrowseBanners]）と、操作を書いた様子（[WriteBanner]）と、
- * 溜めた削除があること（[PendingDeletesBanner]）と、項目をブラウザで開こうとして伝えること（[AppState.browserNotice]）と、
+ * 溜めた削除があること（[PendingDeletesBanner]）と、項目を開くか URL をコピーしようとして伝えること（[AppState.browserNotice]）と、
  * 端末ファイルを書けなかったことと読めなかったこと（[AppState.devices]。どちらも [CLOSE_LABEL] を押すと閉じる）と、[updater] があれば、前の起動で更新を適用できなかったこと（[UpdateApplyFailedBanner]）。
  */
 @Composable

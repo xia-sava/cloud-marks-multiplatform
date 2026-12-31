@@ -3,6 +3,7 @@ package to.sava.cloudmarksmultiplatform.ui
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -142,15 +143,23 @@ class UrlCopyScreenTest {
             assertNothingOpened(fixture)
         }
 
-    // クリップボードへ入れられなければ、ログに書く
+    // クリップボードへ入れられなければ、そのことの帯を出し、理由をログに書く。次のコピーができたら、帯を消す
     @Test
-    fun copyFailureIsLogged() = runCloudMarksScreenTest(temporaryFolder, clipboard = clipboard) { fixture ->
+    fun copyFailureShowsBannerUntilNextCopy() = runCloudMarksScreenTest(temporaryFolder, clipboard = clipboard) { fixture ->
         clipboard.failure = IllegalStateException("cannot open system clipboard")
         rightClickItemRow(1)
 
         clickCopyUrl()
 
         assertNull(clipboard.text)
+        onNodeWithText(URL_COPY_FAILED_NOTICE).assertIsDisplayed()
         assertTrue(fixture.logs.any { "cannot open system clipboard" in it }, "${fixture.logs}")
+
+        clipboard.failure = null
+        rightClickItemRow(1)
+        clickCopyUrl()
+
+        assertEquals(item(1).url, clipboard.text)
+        onNodeWithText(URL_COPY_FAILED_NOTICE).assertDoesNotExist()
     }
 }

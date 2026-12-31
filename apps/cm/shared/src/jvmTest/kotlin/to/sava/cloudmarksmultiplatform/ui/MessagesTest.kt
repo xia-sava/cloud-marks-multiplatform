@@ -228,10 +228,14 @@ class MessagesTest {
         assertEquals(UiMessage("ブラウザを起動できませんでした。"), describeBrowserNotice(BrowserNotice.ShareFailed))
     }
 
-    // 項目の URL をコピーする操作の、定数の文
+    // 項目の URL をコピーする操作の文と、コピーできなかったことを伝える文。伝える文に詳細は無い
     @Test
-    fun copyUrlLabel() {
+    fun copyUrlMessages() {
         assertEquals("URL をコピー", COPY_URL_LABEL)
+        assertEquals(
+            UiMessage("URL をコピーできませんでした。もう一度お試しください。"),
+            describeBrowserNotice(BrowserNotice.UrlCopyFailed),
+        )
     }
 
     // 項目の検索の、定数の文
