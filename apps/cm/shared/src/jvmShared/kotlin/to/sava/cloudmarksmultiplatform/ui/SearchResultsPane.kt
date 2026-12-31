@@ -48,6 +48,7 @@ private fun resultKeyOf(ref: ItemRef): String = "${ref.folderId}/${ref.itemId}"
  * @param actions データを変える操作の入口
  * @param browserActions 項目をブラウザで開く操作の入口
  * @param shareActions 項目をほかのアプリで開く操作と共有する操作の入口。できないプラットフォームでは null
+ * @param onCopyUrls 渡した URL をコピーする
  * @param onOpenFolderOf 項目が入っているフォルダを開く
  */
 @Composable
@@ -59,6 +60,7 @@ internal fun SearchResultsPane(
     actions: OperationActions,
     browserActions: BrowserActions,
     shareActions: ItemShareActions?,
+    onCopyUrls: (List<String>) -> Unit,
     onOpenFolderOf: (ItemRef) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -88,6 +90,7 @@ internal fun SearchResultsPane(
                         actions = actions,
                         browserActions = browserActions,
                         shareActions = shareActions,
+                        onCopyUrl = { onCopyUrls(listOf(result.item.url)) },
                         onOpenFolder = { onOpenFolderOf(result.ref) },
                     )
                 }
@@ -115,7 +118,7 @@ internal fun searchResultClickOf(press: PointerPress?, longPress: Boolean, touch
  * 最後に開いた項目の行は、開いているフォルダのリストと同じ色で強調する。選ぶ状態は無く、ドラッグして移す元にもしない。
  *
  * 押すと（[searchResultClickOf]）、既定のブラウザで開く。右クリックでは、押した位置に、この項目のメニュー（[ItemContextMenu]。
- * ブラウザを選んで開く・タイトルを変更・移動・削除・入っているフォルダを開く）を出す。タッチの画面（[LocalTouchScreen]）では、
+ * ブラウザを選んで開く・URL をコピー・タイトルを変更・移動・削除・入っているフォルダを開く）を出す。タッチの画面（[LocalTouchScreen]）では、
  * 長押しすると、押した位置に、この項目の長押しのメニュー（[ItemLongPressMenu]。「選択」の行は無く、入っているフォルダを開く行がある）を出す。
  * メニューの操作は、どれもこの項目について行う。
  *
@@ -123,6 +126,7 @@ internal fun searchResultClickOf(press: PointerPress?, longPress: Boolean, touch
  * @param deviceMarks この項目を最後に開いたほかの端末の目印
  * @param shareActions 項目をほかのアプリで開く操作と共有する操作の入口。できないプラットフォームでは null で、長押しのメニューに
  * それらの行を出さない
+ * @param onCopyUrl この項目の URL をコピーする
  * @param onOpenFolder 項目が入っているフォルダを開く
  */
 @Composable
@@ -133,6 +137,7 @@ private fun SearchResultRow(
     actions: OperationActions,
     browserActions: BrowserActions,
     shareActions: ItemShareActions?,
+    onCopyUrl: () -> Unit,
     onOpenFolder: () -> Unit,
 ) {
     val ref = result.ref
@@ -154,6 +159,7 @@ private fun SearchResultRow(
                 itemCount = 1,
                 canWrite = actions.canWrite,
                 onOpenInBrowser = { browser -> browserActions.onOpenItemInBrowser(ref, browser) },
+                onCopyUrl = onCopyUrl,
                 onRename = { actions.onOpenDialog(OperationDialog.RenameItem(ref, item.title)) },
                 onMove = { actions.openItemMoveDialog(ref) },
                 onDelete = { actions.onDeleteItem(ref) },
@@ -168,6 +174,7 @@ private fun SearchResultRow(
                 actions = actions,
                 shareActions = shareActions,
                 onOpen = open,
+                onCopyUrl = onCopyUrl,
                 onOpenFolder = onOpenFolder,
             )
         },

@@ -142,6 +142,7 @@ private const val STATUS_KEY = "status"
  * @param actions データを変える操作の入口
  * @param browserActions 項目をブラウザで開く操作の入口
  * @param shareActions 項目をほかのアプリで開く操作と共有する操作の入口。できないプラットフォームでは null
+ * @param onCopyUrls 渡した URL をコピーする
  * @param onOpenFolder 子のフォルダを押したときに、そのフォルダを開く
  * @param onSelectItem 項目を押したときに、その項目を、渡した選び方で選ぶ
  * @param onClearSelection 選ぶのをやめる
@@ -160,6 +161,7 @@ internal fun FolderListPane(
     actions: OperationActions,
     browserActions: BrowserActions,
     shareActions: ItemShareActions?,
+    onCopyUrls: (List<String>) -> Unit,
     onOpenFolder: (String) -> Unit,
     onSelectItem: (String, SelectionMode) -> Unit,
     onClearSelection: () -> Unit,
@@ -257,6 +259,7 @@ internal fun FolderListPane(
                                     actions = actions,
                                     browserActions = browserActions,
                                     shareActions = shareActions,
+                                    onCopyUrls = onCopyUrls,
                                     onClick = { click ->
                                         focusRequester.requestFocus()
                                         when (click) {
@@ -498,7 +501,7 @@ internal class RepeatedOpenFilter(private val timeoutMillis: Long) {
 /**
  * 開いているフォルダのリストの、項目 [ref] の行（[ItemRow]）。押す・長押し・右クリックで開くか選び（[itemClickOf]）、
  * 右クリックで項目のメニュー（[ItemContextMenu]）を出し、ドラッグして移す元になる。
- * 選ばれていない項目を右クリックしたら、先にその項目だけを選んでから、メニューを出す。メニューのブラウザで開く・移動・削除は
+ * 選ばれていない項目を右クリックしたら、先にその項目だけを選んでから、メニューを出す。メニューのブラウザで開く・URL をコピー・移動・削除は
  * 選んでいる項目について、タイトルを変更は右クリックした項目について行う。
  * タッチの画面（[LocalTouchScreen]）では、選ぶ状態でないときに長押しすると、押した位置に、この項目の長押しのメニュー
  * （[ItemLongPressMenu]。「選択」でこの項目だけを選んで選ぶ状態に入る）を出す。
@@ -510,6 +513,7 @@ internal class RepeatedOpenFilter(private val timeoutMillis: Long) {
  * @param line ドラッグして移すものを並べ替える位置の、この行に引く線。無ければ null
  * @param shareActions 項目をほかのアプリで開く操作と共有する操作の入口。できないプラットフォームでは null で、長押しのメニューに
  * それらの行を出さない
+ * @param onCopyUrls 渡した URL をコピーする
  * @param onClick 項目を押したときにすること（[ItemClick.Menu] を除く）を受け取る
  * @param onSelectItem ドラッグを始めるときに、掴んだ項目を選んでいなければ、その項目だけを選ぶ
  */
@@ -524,6 +528,7 @@ private fun FolderItemRow(
     actions: OperationActions,
     browserActions: BrowserActions,
     shareActions: ItemShareActions?,
+    onCopyUrls: (List<String>) -> Unit,
     onClick: (ItemClick) -> Unit,
     onSelectItem: (String, SelectionMode) -> Unit,
 ) {
@@ -550,6 +555,7 @@ private fun FolderItemRow(
                 itemCount = if (selected) selectedItemIds.size else 1,
                 canWrite = actions.canWrite,
                 onOpenInBrowser = browserActions.onOpenSelectedItems,
+                onCopyUrl = { onCopyUrls(browse.selectedItems.map { it.url }) },
                 onRename = { actions.onOpenDialog(OperationDialog.RenameItem(ref, item.title)) },
                 onMove = { actions.openMoveDialog(browse) },
                 onDelete = actions.onDeleteSelectedItems,
@@ -563,6 +569,7 @@ private fun FolderItemRow(
                 actions = actions,
                 shareActions = shareActions,
                 onOpen = { onClick(ItemClick.Open) },
+                onCopyUrl = { onCopyUrls(listOf(item.url)) },
                 onSelect = { onClick(ItemClick.Select(SelectionMode.SINGLE)) },
             )
         },

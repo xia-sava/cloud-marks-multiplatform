@@ -816,6 +816,11 @@ class CloudMarksController(
         handOverItem(ref) { sharer, item -> sharer.share(item.url, item.title) }
     }
 
+    /** 項目の URL をクリップボードへ入れられなかったこと [failure] をログに書く。 */
+    fun logUrlCopyFailure(failure: IllegalStateException) {
+        log("URL をコピーできなかった: $failure")
+    }
+
     /** ブラウザで開こうとして知らせたことを閉じる。 */
     fun dismissBrowserNotice() {
         updateBrowserNotice(null)

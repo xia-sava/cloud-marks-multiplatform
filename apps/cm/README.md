@@ -29,7 +29,7 @@ Kotlin Multiplatform / Compose Multiplatform で、Android と Windows Desktop �
 - `jvmShared` は Android でもコンパイルされるので、Android で使えない JVM の API は使わない。
   たとえば `files/Utf8FileRead.kt` は、Android では新しい API レベルにしか無い `Files.readString` の代わりに置いてある
 - プラットフォームで違う部分は、次の 2 通りで分ける
-  - 画面の小さな違い（タッチの画面の振る舞い、ドラッグして移せるか、スクロールバー、システムの戻る操作、文言の一部）は、
+  - 画面の小さな違い（タッチの画面の振る舞い、ドラッグして移せるか、スクロールバー、システムの戻る操作、クリップボードに入れるデータの形、文言の一部）は、
     `jvmShared` の `ui/` に `expect` を置き、`actual` を `jvmMain` の `<名前>.jvm.kt` と `androidMain` の `<名前>.android.kt` に置く
   - それより大きな違い（ファイルの場所、認証情報の暗号化、ブラウザで開くこと、ほかのアプリで開くことと共有すること、
     アプリの更新）は、`jvmShared` に型（`AppFiles`・`SecretProtector`・`BrowserOpener`・`ItemSharer`・`AppUpdater`）を置き、
@@ -69,7 +69,7 @@ Kotlin Multiplatform / Compose Multiplatform で、Android と Windows Desktop �
 | パッケージ | ソースセット | 受け持ち |
 |---|---|---|
 | 直下（`to.sava.cloudmarksmultiplatform`） | `jvmShared`・`jvmMain`・`androidMain` | アプリが端末に置くファイルの場所（`AppFiles.kt` と、`DesktopAppFiles.kt`・`AndroidAppFiles.kt`）、配布版か開発版かの見分け（`AppPath.kt`）、デスクトップのウィンドウのタイトル（`DesktopWindowTitle.kt`・`DesktopBuildTime.kt`）、端末の名前の既定（`DesktopDeviceName.kt`・`AndroidDeviceName.kt`）、Android の休止中も進む時計（`ElapsedRealtimeTimeSource.kt`） |
-| `ui/` | `jvmShared`（`actual` は `jvmMain`・`androidMain`） | Compose の画面。入口は `CloudMarksApp.kt`。メインの画面のツリーとリスト、項目の検索の結果（`SearchResultsPane.kt`）と、デスクトップの検索を開くキーの操作（`SearchShortcut.kt`）、設定の画面、以前の状態に戻す画面、ダイアログとメニュー、ドラッグして移すこと、画面の文言（`Messages.kt`）、項目の行に描く favicon（`ItemFavicon.kt`。favicon を返す仕組みを渡す `LocalFaviconSource` もここ）と、favicon が無いときの地球儀のアイコン（`GlobeIcon.kt`）、ほかの端末が最後に開いた項目の行のラベルとフォルダの行の丸（`DeviceMarkViews.kt`）と、端末の色の、テーマごとの背景と文字の組（`DeviceColors.kt`） |
+| `ui/` | `jvmShared`（`actual` は `jvmMain`・`androidMain`） | Compose の画面。入口は `CloudMarksApp.kt`。メインの画面のツリーとリスト、項目の検索の結果（`SearchResultsPane.kt`）と、デスクトップの検索を開くキーの操作（`SearchShortcut.kt`）、設定の画面、以前の状態に戻す画面、ダイアログとメニュー、項目の URL をコピーすること（`UrlCopy.kt`）、ドラッグして移すこと、画面の文言（`Messages.kt`）、項目の行に描く favicon（`ItemFavicon.kt`。favicon を返す仕組みを渡す `LocalFaviconSource` もここ）と、favicon が無いときの地球儀のアイコン（`GlobeIcon.kt`）、ほかの端末が最後に開いた項目の行のラベルとフォルダの行の丸（`DeviceMarkViews.kt`）と、端末の色の、テーマごとの背景と文字の組（`DeviceColors.kt`） |
 | `app/` | `jvmShared`・`jvmMain`・`androidMain` | 画面の状態（`AppState.kt`・`WriteState.kt`）と、利用者の操作に応じて設定と S3 の読み書きを進めるコントローラ（`CloudMarksController.kt`。`createCloudMarksController()` が `favicon/` のストアを作って持たせる）。端末ファイルを読み書きするきっかけと順番と、失敗の伝え方は `DeviceFileSync.kt`、その状態は `DevicesState.kt`。端末のファイルに持つ記録（最後に開いた項目、最後に書けた端末ファイル、溜めた削除など）の読み書きもここ。S3 から読み直すきっかけの知らせのうち、前面に戻ったことは `ForegroundReturns.kt`、ネットワークにつながったことは、デスクトップが `WindowsNetworkAvailability.kt`（Windows の API の呼び出しは `WindowsConnectivityLevels.kt`）、Android が `NetworkAvailability.kt`（コールバックの登録から知らせを作るところは、どちらも `CallbackNotifications.kt`）。ほかのプロセスが S3 へ書いたことは、デスクトップだけの `StorageChangeWatcher.kt`。知らせを受けて、利用者の操作を止めずに裏で読み直すのは `CloudMarksController.kt`（`docs/storage-format.md` の「オフラインのとき」） |
 | `browse/` | `jvmShared` | メインの画面で開いているフォルダと選んでいる項目（`BrowseState.kt`）、ツリーの行の並び（`FolderTree.kt`）、項目の検索：照らし合わせと結果（`ItemSearch.kt`）、移すものと移動先、ドラッグを落とす位置（`MoveSubject.kt`・`MoveDrop.kt`）、ほかの端末の目印を出す項目とフォルダ（`DeviceMarks.kt`）。Compose を使わない |
 | `operations/` | `commonMain` | データを変える操作の型（`Operations.kt`）と、ツリーの状態への適用（`ApplyOperations.kt`）。`docs/operations.md` の規則を実装する |

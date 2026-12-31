@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
@@ -91,6 +92,7 @@ private const val EDGE_INSET = 2f
  * @param onReadyToExit 画面に渡す、更新をインストーラへ渡したあとに呼ぶ関数
  * @param searchShortcutOf コントローラから、画面に渡す検索を開くキーの操作（[SearchShortcut]）を作る。既定の null では渡さない
  * （キーの操作で検索を開かないプラットフォームとして振る舞う）
+ * @param clipboard 画面が URL をコピーする先のクリップボード
  */
 @OptIn(ExperimentalTestApi::class)
 internal fun runCloudMarksScreenTest(
@@ -104,6 +106,7 @@ internal fun runCloudMarksScreenTest(
     updater: AppUpdater? = null,
     onReadyToExit: () -> Unit = {},
     searchShortcutOf: ((CloudMarksController) -> SearchShortcut)? = null,
+    clipboard: FakeClipboard = FakeClipboard(),
     block: suspend ComposeUiTest.(ControllerFixture) -> Unit,
 ) = runComposeUiTest {
     var created: ControllerFixture? = null
@@ -130,7 +133,7 @@ internal fun runCloudMarksScreenTest(
             fixture.controller.start()
             onDispose { fixture.controller.close() }
         }
-        CompositionLocalProvider(LocalTouchScreen provides (touchScreen || usesTouchScreen)) {
+        CompositionLocalProvider(LocalTouchScreen provides (touchScreen || usesTouchScreen), LocalClipboard provides clipboard) {
             if (containerSize == null) {
                 CloudMarksApp(fixture.controller, updater, onReadyToExit, searchShortcut)
             } else {

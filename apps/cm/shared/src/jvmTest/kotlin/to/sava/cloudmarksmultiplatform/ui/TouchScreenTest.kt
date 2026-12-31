@@ -53,10 +53,11 @@ private val FOLDER_MENU_LABELS = listOf(NEW_FOLDER_LABEL, RENAME_FOLDER_LABEL, M
 
 /** 選ぶ状態でないときに項目の行を長押しして出す、項目のメニューの行（項目をほかのアプリで開く仕組みを持つとき）。上からこの順に並ぶ。 */
 private val ITEM_LONG_PRESS_MENU_LABELS =
-    listOf(OPEN_LABEL, OPEN_IN_OTHER_APP_LABEL, SHARE_LABEL, RENAME_ITEM_LABEL, MOVE_LABEL, DELETE_LABEL, SELECT_LABEL)
+    listOf(OPEN_LABEL, OPEN_IN_OTHER_APP_LABEL, SHARE_LABEL, COPY_URL_LABEL, RENAME_ITEM_LABEL, MOVE_LABEL, DELETE_LABEL, SELECT_LABEL)
 
 /** 項目をほかのアプリで開く仕組みを持たないときの、項目のメニューの行。上からこの順に並ぶ。 */
-private val ITEM_LONG_PRESS_MENU_LABELS_WITHOUT_SHARER = listOf(OPEN_LABEL, RENAME_ITEM_LABEL, MOVE_LABEL, DELETE_LABEL, SELECT_LABEL)
+private val ITEM_LONG_PRESS_MENU_LABELS_WITHOUT_SHARER =
+    listOf(OPEN_LABEL, COPY_URL_LABEL, RENAME_ITEM_LABEL, MOVE_LABEL, DELETE_LABEL, SELECT_LABEL)
 
 /** 項目のメニューの、データを変える行。書けないあいだは押せない。 */
 private val ITEM_WRITE_MENU_LABELS = listOf(RENAME_ITEM_LABEL, MOVE_LABEL, DELETE_LABEL)
@@ -145,7 +146,7 @@ class TouchScreenTest {
     }
 
     // 選ぶ状態でないときに項目を長押しすると、選ぶ状態に入らずに、項目のメニューを出す。行は上から、開く・アプリを選んで開く・共有・
-    // タイトルを変更・移動・削除・選択の順で、どれも押せる。項目は開かない
+    // URL をコピー・タイトルを変更・移動・削除・選択の順で、どれも押せる。項目は開かない
     @Test
     fun longPressShowsItemMenu() = runTouchScreenTest { fixture ->
         longPressItemRow(1)
@@ -404,13 +405,13 @@ class TouchScreenTest {
         onNodeWithText(NO_APP_FOR_URL_NOTICE).assertIsDisplayed()
     }
 
-    // 項目をほかのアプリで開く仕組みを持てば、その他のオプションのメニューは、ほかのアプリで開く・共有・タイトルを変更の順に並べる
+    // 項目をほかのアプリで開く仕組みを持てば、その他のオプションのメニューは、ほかのアプリで開く・共有・URL をコピー・タイトルを変更の順に並べる
     @Test
-    fun moreOptionsListsOpenShareAndRenameInOrder() = runTouchScreenTest {
+    fun moreOptionsListsOpenShareCopyAndRenameInOrder() = runTouchScreenTest {
         selectItemRow(1)
         onNodeWithContentDescription(MORE_OPTIONS_DESCRIPTION).performClick()
 
-        val labels = listOf(OPEN_IN_OTHER_APP_LABEL, SHARE_LABEL, RENAME_ITEM_LABEL)
+        val labels = listOf(OPEN_IN_OTHER_APP_LABEL, SHARE_LABEL, COPY_URL_LABEL, RENAME_ITEM_LABEL)
         assertMenuRowsInOrder(labels)
         labels.forEach { onNodeWithText(it).assertIsEnabled() }
     }
@@ -455,14 +456,16 @@ class TouchScreenTest {
         onNodeWithText(SHARE_LABEL).assertIsEnabled()
     }
 
-    // 項目をほかのアプリで開く仕組みを持たなくても、1 つだけ選んでいれば、その他のオプションのボタンを出す。メニューは「タイトルを変更」だけを並べる
+    // 項目をほかのアプリで開く仕組みを持たなくても、1 つだけ選んでいれば、その他のオプションのボタンを出す。メニューは「URL をコピー」と
+    // 「タイトルを変更」だけを並べる
     @Test
-    fun moreOptionsHasOnlyRenameWithoutSharer() = runCloudMarksScreenTest(temporaryFolder, touchScreen = true) { fixture ->
+    fun moreOptionsHasOnlyCopyAndRenameWithoutSharer() = runCloudMarksScreenTest(temporaryFolder, touchScreen = true) { fixture ->
         selectItemRow(1)
 
         assertSelectionTopBar(count = 1, moreOptions = true)
         onNodeWithContentDescription(MORE_OPTIONS_DESCRIPTION).performClick()
-        onNodeWithText(RENAME_ITEM_LABEL).assertIsDisplayed().assertIsEnabled()
+        assertMenuRowsInOrder(listOf(COPY_URL_LABEL, RENAME_ITEM_LABEL))
+        onNodeWithText(RENAME_ITEM_LABEL).assertIsEnabled()
         onNodeWithText(OPEN_IN_OTHER_APP_LABEL).assertDoesNotExist()
         onNodeWithText(SHARE_LABEL).assertDoesNotExist()
 

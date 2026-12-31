@@ -210,6 +210,7 @@ private fun updateActionsOf(updater: AppUpdater?, canApply: Boolean, onReadyToEx
  * （[BrowseState.foldersContainingItem]）。ツリーの行とリストの子のフォルダの行の強調に使う
  * @property deviceMarks ほかの端末の目印。項目の行のラベルと、ツリーの行とリストの子のフォルダの行の丸に使う
  * @property shareActions 項目をほかのアプリで開く操作と共有する操作の入口。できないプラットフォームでは null
+ * @property onCopyUrls 渡した URL をコピーする（[rememberUrlCopy]）
  * @property searchShortcut 検索を開くキーの操作（[CloudMarksApp] の同じ名前の引数）。無ければ null
  */
 private data class MainScreenContent(
@@ -220,6 +221,7 @@ private data class MainScreenContent(
     val operations: OperationActions,
     val browserActions: BrowserActions,
     val shareActions: ItemShareActions?,
+    val onCopyUrls: (List<String>) -> Unit,
     val searchShortcut: SearchShortcut?,
 )
 
@@ -251,7 +253,7 @@ private fun rememberMainScreenParts(controller: CloudMarksController): MainScree
     remember(controller) {
         MainScreenParts(
             topBar = movableContentOf { content: MainScreenContent ->
-                CloudMarksTopBar(content.state, controller, content.operations, content.searchShortcut)
+                CloudMarksTopBar(content.state, controller, content.operations, content.onCopyUrls, content.searchShortcut)
             },
             treePane = movableContentOf { content: MainScreenContent, modifier: Modifier ->
                 FolderTreePane(
@@ -278,6 +280,7 @@ private fun rememberMainScreenParts(controller: CloudMarksController): MainScree
                         actions = content.operations,
                         browserActions = content.browserActions,
                         shareActions = content.shareActions,
+                        onCopyUrls = content.onCopyUrls,
                         onOpenFolderOf = { ref ->
                             revealItemId = ref.itemId
                             controller.openFolderOf(ref)
@@ -295,6 +298,7 @@ private fun rememberMainScreenParts(controller: CloudMarksController): MainScree
                         actions = content.operations,
                         browserActions = content.browserActions,
                         shareActions = content.shareActions,
+                        onCopyUrls = content.onCopyUrls,
                         onOpenFolder = controller::openFolder,
                         onSelectItem = controller::selectItem,
                         onClearSelection = controller::clearSelection,
@@ -363,6 +367,7 @@ private fun CloudMarksScreen(
     val shareActions = remember(state.sharesItems, controller) {
         ItemShareActions(onOpenInOtherApp = controller::openItemInOtherApp, onShare = controller::shareItem).takeIf { state.sharesItems }
     }
+    val onCopyUrls = rememberUrlCopy(onFailure = controller::logUrlCopyFailure)
     val canApplyUpdate = !state.write.writing
     val updateActions = remember(updater, canApplyUpdate, onReadyToExit) { updateActionsOf(updater, canApplyUpdate, onReadyToExit) }
     val deviceActions = remember(controller) {
@@ -388,6 +393,7 @@ private fun CloudMarksScreen(
         operations,
         browserActions,
         shareActions,
+        onCopyUrls,
         searchShortcut,
     )
     UndoDeleteNotice(
@@ -754,6 +760,7 @@ internal fun StatusBanner(message: UiMessage) {
  * タッチの画面（[LocalTouchScreen]）では、メインの画面で項目を選んでいるあいだ、選ぶ状態の AppBar（[SelectionTopBar]）に替える。
  * どのボタンも、ボタンの説明をツールチップに出す。
  *
+ * @param onCopyUrls 渡した URL をコピーする
  * @param searchShortcut 検索を開くキーの操作。それで検索を開くたびに、検索の入力欄に焦点を移す。無ければ null
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -762,12 +769,13 @@ private fun CloudMarksTopBar(
     state: AppState,
     controller: CloudMarksController,
     operations: OperationActions,
+    onCopyUrls: (List<String>) -> Unit,
     searchShortcut: SearchShortcut?,
 ) {
     val onMain = state.screen == Screen.MAIN
     val selecting = onMain && state.browse.selectedItemIds.isNotEmpty()
     if (selecting && LocalTouchScreen.current) {
-        SelectionTopBar(state, controller, operations)
+        SelectionTopBar(state, controller, operations, onCopyUrls)
         return
     }
     val search = state.browse.search?.takeIf { onMain }
@@ -859,7 +867,12 @@ private fun SearchField(query: String, focusRequests: Int, onQueryChange: (Strin
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SelectionTopBar(state: AppState, controller: CloudMarksController, operations: OperationActions) {
+private fun SelectionTopBar(
+    state: AppState,
+    controller: CloudMarksController,
+    operations: OperationActions,
+    onCopyUrls: (List<String>) -> Unit,
+) {
     val count = state.browse.selectedItemIds.size
     val selectedItem = state.browse.selectedItems.singleOrNull()
     val folderId = state.browse.currentFolderId
@@ -877,6 +890,10 @@ private fun SelectionTopBar(state: AppState, controller: CloudMarksController, o
                     canWrite = operations.canWrite,
                     onOpenInOtherApp = controller::openSelectedItemInOtherApp,
                     onShare = controller::shareSelectedItem,
+                    onCopyUrl = {
+                        onCopyUrls(listOf(selectedItem.url))
+                        controller.clearSelection()
+                    },
                     onRename = {
                         operations.onOpenDialog(OperationDialog.RenameItem(ItemRef(folderId, selectedItem.id), selectedItem.title))
                         controller.clearSelection()
@@ -912,6 +929,7 @@ private fun SelectedItemsButtons(browse: BrowseState, operations: OperationActio
  * @param canWrite タイトルを変更する行を押せるか
  * @param onOpenInOtherApp 選んでいる項目を、ほかのアプリで開く
  * @param onShare 選んでいる項目を共有する
+ * @param onCopyUrl 選んでいる項目の URL をコピーする
  * @param onRename 選んでいる項目のタイトルを変える
  */
 @Composable
@@ -920,6 +938,7 @@ private fun MoreOptionsButton(
     canWrite: Boolean,
     onOpenInOtherApp: () -> Unit,
     onShare: () -> Unit,
+    onCopyUrl: () -> Unit,
     onRename: () -> Unit,
 ) {
     val menu = rememberContextMenuState()
@@ -936,6 +955,10 @@ private fun MoreOptionsButton(
                 onShare = {
                     menu.close()
                     onShare()
+                },
+                onCopyUrl = {
+                    menu.close()
+                    onCopyUrl()
                 },
                 onRename = {
                     menu.close()

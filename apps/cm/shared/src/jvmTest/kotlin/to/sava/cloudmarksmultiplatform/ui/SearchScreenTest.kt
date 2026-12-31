@@ -366,8 +366,8 @@ class SearchScreenTest {
         assertEquals(plain, itemRowBackground(2))
     }
 
-    // 結果の項目の右クリックのメニューは、上から、ブラウザで開く行（既定のブラウザが先）・タイトルを変更・移動・削除・入っているフォルダを開く。
-    // 右クリックしても項目を選ばない
+    // 結果の項目の右クリックのメニューは、上から、ブラウザで開く行（既定のブラウザが先）・URL をコピー・タイトルを変更・移動・削除・
+    // 入っているフォルダを開く。右クリックしても項目を選ばない
     @Test
     fun contextMenuListsRowsInOrder() = runCloudMarksScreenTest(temporaryFolder) { fixture ->
         search(ALL_TITLES)
@@ -377,6 +377,7 @@ class SearchScreenTest {
         val labels = listOf(
             openInBrowserLabel(CHROME.name),
             openInBrowserLabel(FIREFOX.name),
+            COPY_URL_LABEL,
             RENAME_ITEM_LABEL,
             MOVE_LABEL,
             DELETE_LABEL,
@@ -677,7 +678,7 @@ class SearchTouchScreenTest {
         assertEquals(emptySet(), fixture.state.browse.selectedItemIds)
     }
 
-    // 結果の項目を長押しすると、押した位置に項目のメニューを出す。行は上から、開く・アプリを選んで開く・共有・タイトルを変更・移動・削除・
+    // 結果の項目を長押しすると、押した位置に項目のメニューを出す。行は上から、開く・アプリを選んで開く・共有・URL をコピー・タイトルを変更・移動・削除・
     // 入っているフォルダを開くの順で、「選択」は無い。項目は開かず、選ばない
     @Test
     fun longPressShowsMenuWithoutSelect() = runTouchScreenTest { fixture ->
@@ -689,6 +690,7 @@ class SearchTouchScreenTest {
             OPEN_LABEL,
             OPEN_IN_OTHER_APP_LABEL,
             SHARE_LABEL,
+            COPY_URL_LABEL,
             RENAME_ITEM_LABEL,
             MOVE_LABEL,
             DELETE_LABEL,

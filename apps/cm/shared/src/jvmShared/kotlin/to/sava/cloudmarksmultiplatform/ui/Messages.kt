@@ -39,6 +39,9 @@ internal const val DELETE_LABEL = "削除"
 /** 移す操作。AppBar のボタン、項目とフォルダのメニューの項目、移動先を選ぶダイアログの、確定のボタン。 */
 internal const val MOVE_LABEL = "移動"
 
+/** 項目の URL をクリップボードへ入れる操作。項目のメニューと、AppBar のその他のオプションのメニューの項目。 */
+internal const val COPY_URL_LABEL = "URL をコピー"
+
 /** 項目のタイトルを変える操作。項目のメニューの項目と、ダイアログの題。 */
 internal const val RENAME_ITEM_LABEL = "タイトルを変更"
 

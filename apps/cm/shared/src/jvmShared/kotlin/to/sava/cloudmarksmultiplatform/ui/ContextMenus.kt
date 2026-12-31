@@ -144,9 +144,11 @@ internal fun ContextMenu(state: ContextMenuState, content: @Composable ColumnSco
 /**
  * 項目のメニューの中身。押した項目の操作を呼ぶ。メニューを閉じるのは呼ぶ側。
  * 右クリックの項目のメニュー（[ItemContextMenu]）と、タッチの画面の、項目の行を長押ししたときの項目のメニュー（[ItemLongPressMenuItems]）に使う。
- * タイトルを変更・移動・削除の行を並べ、[onOpenFolder] があれば、最後に項目が入っているフォルダを開く行を並べる。
+ * URL をコピー・タイトルを変更・移動・削除の行を並べ、[onOpenFolder] があれば、最後に項目が入っているフォルダを開く行を並べる。
  *
- * @param enabled タイトルを変更・移動・削除の行を押せるか。偽なら押せない。項目が入っているフォルダを開く行は、いつでも押せる
+ * @param enabled タイトルを変更・移動・削除の行を押せるか。偽なら押せない。URL をコピーする行と、項目が入っているフォルダを開く行は、
+ * いつでも押せる
+ * @param onCopyUrl 項目の URL をコピーする。開いているフォルダのリストの右クリックのメニューでは選んでいる項目、ほかのメニューでは押した項目
  * @param onRename 項目のタイトルを変える
  * @param onMove 項目を移す。開いているフォルダのリストの右クリックのメニューでは選んでいる項目、ほかのメニューでは押した項目
  * @param onDelete 項目を消す。開いているフォルダのリストの右クリックのメニューでは選んでいる項目、ほかのメニューでは押した項目
@@ -155,11 +157,13 @@ internal fun ContextMenu(state: ContextMenuState, content: @Composable ColumnSco
 @Composable
 internal fun ItemMenuItems(
     enabled: Boolean,
+    onCopyUrl: () -> Unit,
     onRename: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
     onOpenFolder: (() -> Unit)? = null,
 ) {
+    MenuItem(COPY_URL_LABEL, enabled = true, onCopyUrl)
     MenuItem(RENAME_ITEM_LABEL, enabled, onRename)
     MenuItem(MOVE_LABEL, enabled, onMove)
     MenuItem(DELETE_LABEL, enabled, onDelete)
@@ -169,12 +173,13 @@ internal fun ItemMenuItems(
 /**
  * タッチの画面の、項目を選んでいるあいだの AppBar の、その他のオプションのメニューの中身。押した項目の操作を呼ぶ。メニューを閉じるのは呼ぶ側。
  * 項目をほかのアプリで開くことと共有することができるプラットフォーム（[sharesItems]）なら、ほかのアプリで開く行と共有の行を先に並べる
- * （[ShareMenuItems]）。
+ * （[ShareMenuItems]）。続けて、URL をコピーする行とタイトルを変更する行を並べる。
  *
  * @param sharesItems ほかのアプリで開く行と共有の行を出すか
  * @param canWrite タイトルを変更する行を押せるか。偽なら押せない
  * @param onOpenInOtherApp 選んでいる項目を、ほかのアプリで開く
  * @param onShare 選んでいる項目を共有する
+ * @param onCopyUrl 選んでいる項目の URL をコピーする
  * @param onRename 選んでいる項目のタイトルを変える
  */
 @Composable
@@ -183,9 +188,11 @@ internal fun MoreOptionsMenuItems(
     canWrite: Boolean,
     onOpenInOtherApp: () -> Unit,
     onShare: () -> Unit,
+    onCopyUrl: () -> Unit,
     onRename: () -> Unit,
 ) {
     ShareMenuItems(sharesItems, onOpenInOtherApp, onShare)
+    MenuItem(COPY_URL_LABEL, enabled = true, onCopyUrl)
     MenuItem(RENAME_ITEM_LABEL, canWrite, onRename)
 }
 
@@ -201,6 +208,7 @@ internal fun MoreOptionsMenuItems(
  * @param onOpen 項目を、既定のブラウザで開く
  * @param onOpenInOtherApp 項目を、ほかのアプリで開く
  * @param onShare 項目を共有する
+ * @param onCopyUrl 項目の URL をコピーする
  * @param onRename 項目のタイトルを変える
  * @param onMove 項目を移す
  * @param onDelete 項目を消す
@@ -214,6 +222,7 @@ internal fun ItemLongPressMenuItems(
     onOpen: () -> Unit,
     onOpenInOtherApp: () -> Unit,
     onShare: () -> Unit,
+    onCopyUrl: () -> Unit,
     onRename: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
@@ -222,20 +231,21 @@ internal fun ItemLongPressMenuItems(
 ) {
     MenuItem(OPEN_LABEL, enabled = true, onOpen)
     ShareMenuItems(sharesItems, onOpenInOtherApp, onShare)
-    ItemMenuItems(canWrite, onRename, onMove, onDelete, onOpenFolder)
+    ItemMenuItems(canWrite, onCopyUrl, onRename, onMove, onDelete, onOpenFolder)
     onSelect?.let { MenuItem(SELECT_LABEL, enabled = true, it) }
 }
 
 /**
  * 項目の右クリックのメニュー。項目の行（[ItemRow]）の中に置く。ブラウザで開く行（[OpenInBrowserMenuItems]）と、項目のメニューの中身
  * （[ItemMenuItems]）を並べる。行を押すと、メニューを閉じてから、その行の操作を呼ぶ。
- * 開いているフォルダのリストでは、ブラウザで開く・移動・削除は選んでいる項目について、タイトルを変更は右クリックした項目について行う。
+ * 開いているフォルダのリストでは、ブラウザで開く・URL をコピー・移動・削除は選んでいる項目について、タイトルを変更は右クリックした項目について行う。
  * 検索の結果では、どれも右クリックした項目について行う。
  *
  * @param browsers この端末に入っているブラウザ
  * @param itemCount ブラウザで開く項目の数
  * @param canWrite タイトルを変更・移動・削除の行を押せるか（[OperationActions.canWrite]）
  * @param onOpenInBrowser 項目を、渡したブラウザで開く
+ * @param onCopyUrl 項目の URL をコピーする
  * @param onRename 項目のタイトルを変える
  * @param onMove 項目を移す
  * @param onDelete 項目を消す
@@ -248,6 +258,7 @@ internal fun ItemContextMenu(
     itemCount: Int,
     canWrite: Boolean,
     onOpenInBrowser: (Browser) -> Unit,
+    onCopyUrl: () -> Unit,
     onRename: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
@@ -260,6 +271,7 @@ internal fun ItemContextMenu(
         }
         ItemMenuItems(
             enabled = canWrite,
+            onCopyUrl = state.closing(onCopyUrl),
             onRename = state.closing(onRename),
             onMove = state.closing(onMove),
             onDelete = state.closing(onDelete),
@@ -275,6 +287,7 @@ internal fun ItemContextMenu(
  * @param title 項目のタイトル。タイトルを変えるダイアログに、変える前のタイトルとして入れる
  * @param shareActions 項目をほかのアプリで開く操作と共有する操作の入口。null なら、それらの行を出さない
  * @param onOpen [ref] を、選ぶ状態でないときに押したときと同じに、既定のブラウザで開く
+ * @param onCopyUrl [ref] の URL をコピーする
  * @param onSelect [ref] だけを選び、選ぶ状態に入る。null なら、その行を出さない
  * @param onOpenFolder [ref] が入っているフォルダを開く。null なら、その行を出さない
  */
@@ -286,6 +299,7 @@ internal fun ItemLongPressMenu(
     actions: OperationActions,
     shareActions: ItemShareActions?,
     onOpen: () -> Unit,
+    onCopyUrl: () -> Unit,
     onSelect: (() -> Unit)? = null,
     onOpenFolder: (() -> Unit)? = null,
 ) {
@@ -296,6 +310,7 @@ internal fun ItemLongPressMenu(
             onOpen = state.closing(onOpen),
             onOpenInOtherApp = state.closing { shareActions?.onOpenInOtherApp(ref) },
             onShare = state.closing { shareActions?.onShare(ref) },
+            onCopyUrl = state.closing(onCopyUrl),
             onRename = state.closing { actions.onOpenDialog(OperationDialog.RenameItem(ref, title)) },
             onMove = state.closing { actions.openItemMoveDialog(ref) },
             onDelete = state.closing { actions.onDeleteItem(ref) },
